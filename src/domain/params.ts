@@ -68,3 +68,5 @@ export const V_TIME = 200; // 원/분 — 균형 모드 시간 가치 (시급 12
 export const VALHALLA_ROUTE_CONCURRENCY = 8;
 export const VALHALLA_TIMEOUT_MS = 5_000;
 export const VALHALLA_CACHE_TTL_S = 60 * 60;
+// 완료한 측정치를 주기적으로 저장해 중단 후에도 재사용한다.
+export const VALHALLA_MEASUREMENT_BATCH_SIZE = 64;

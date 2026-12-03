@@ -25,3 +25,7 @@ export const ValhallaResponseSchema = z.object({
 });
 
 export type ValhallaResponse = z.infer<typeof ValhallaResponseSchema>;
+
+export const ValhallaSummaryResponseSchema = z.object({
+  trip: z.object({ status: z.literal(0), summary: ValhallaSummarySchema }),
+});

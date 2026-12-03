@@ -8,7 +8,7 @@ vi.mock("@/infra/db/repositories", () => ({
   findNearestRoadLinkProbes: vi.fn(),
 }));
 vi.mock("@/infra/valhalla/client", () => ({
-  fetchValhallaRoute: vi.fn(),
+  fetchValhallaRouteSummary: vi.fn(),
   mapMatchValhallaRoute: vi.fn(),
 }));
 
@@ -19,10 +19,10 @@ import { computeReferencePrice } from "../price-service";
 import { logSearch } from "../event-service";
 import { findNearestRoadLinkProbes } from "@/infra/db/repositories";
 import {
-  fetchValhallaRoute,
+  fetchValhallaRouteSummary,
   mapMatchValhallaRoute,
 } from "@/infra/valhalla/client";
-import { ON_ROUTE_PREFILTER_MAX_M, T2_MAX } from "@/domain/params";
+import { ON_ROUTE_PREFILTER_MAX_M, T2_MAX, VALHALLA_MEASUREMENT_BATCH_SIZE } from "@/domain/params";
 import { wgs84 } from "@/domain/types";
 import type { BaseRoute, Fuel, RefuelPoint, SearchInput } from "@/domain/types";
 import type { RedisLike } from "../route-service";
@@ -33,7 +33,7 @@ const collectStationsMock = vi.mocked(collectStations);
 const computeReferencePriceMock = vi.mocked(computeReferencePrice);
 const logSearchMock = vi.mocked(logSearch);
 const findNearestRoadLinkProbesMock = vi.mocked(findNearestRoadLinkProbes);
-const fetchValhallaRouteMock = vi.mocked(fetchValhallaRoute);
+const fetchValhallaRouteSummaryMock = vi.mocked(fetchValhallaRouteSummary);
 const mapMatchValhallaRouteMock = vi.mocked(mapMatchValhallaRoute);
 
 function fakeRedis(): RedisLike {
@@ -114,7 +114,7 @@ beforeEach(() => {
   FAKE_DEPS.redis = fakeRedis();
   getRouteMock.mockResolvedValue(BASE_ROUTE);
   mapMatchValhallaRouteMock.mockResolvedValue(BASE_ROUTE);
-  fetchValhallaRouteMock.mockImplementation(async ({ waypoint }) =>
+  fetchValhallaRouteSummaryMock.mockImplementation(async ({ waypoint }) =>
     waypoint && waypoint.lat !== 37.0
       ? {
           ...BASE_ROUTE,
@@ -129,6 +129,34 @@ beforeEach(() => {
 });
 
 describe("search — Valhalla map-match와 후보 경로", () => {
+  it("서로 다른 세 기본 경로에 겹친 주유소의 경유 경로는 한 번만 호출한다", async () => {
+    getRouteMock.mockImplementation(async ({priority}) => ({
+      ...BASE_ROUTE,
+      polyline: [BASE_ROUTE.polyline[0], wgs84(37, priority === "TIME" ? 127.12 : priority === "DISTANCE" ? 127.18 : 127.15), BASE_ROUTE.polyline[1]],
+    }));
+    collectStationsMock.mockResolvedValue({stations: [collected({id: "SHARED"})]});
+    const result = await search(detourInput(), undefined, FAKE_DEPS);
+    expect(mapMatchValhallaRouteMock).toHaveBeenCalledTimes(3);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(1);
+    expect(result.candidates).toHaveLength(1);
+  });
+
+  it("대량 후보를 버리지 않고 완료한 묶음마다 중간 캐시를 저장한다", async () => {
+    const count = VALHALLA_MEASUREMENT_BATCH_SIZE * 2 + 1;
+    collectStationsMock.mockResolvedValue({stations: Array.from({length: count}, (_, i) =>
+      collected({id: `S${i}`, location: wgs84(37, 127.01 + i * 0.001)}))});
+    const cacheSizes: number[] = [];
+    const set = FAKE_DEPS.redis.set;
+    FAKE_DEPS.redis.set = async (key, value, opts) => {
+      if (key.includes(":measurements:")) cacheSizes.push(Object.keys(JSON.parse(value)).length);
+      return set(key, value, opts);
+    };
+    const result = await search(baseInput(), undefined, FAKE_DEPS);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(count);
+    expect(result.candidates).toHaveLength(count);
+    expect(cacheSizes).toEqual([VALHALLA_MEASUREMENT_BATCH_SIZE, VALHALLA_MEASUREMENT_BATCH_SIZE * 2, count]);
+  });
+
   it("고유 기본 경로 전체를 map-match하고 후보별 Valhalla 경유 경로를 계산한다", async () => {
     const pool = Array.from({ length: 2 }, (_, i) =>
       collected({
@@ -145,7 +173,7 @@ describe("search — Valhalla map-match와 후보 경로", () => {
     expect(getRouteMock.mock.calls.every(([options]) => options.waypoint == null)).toBe(true);
     expect(mapMatchValhallaRouteMock).toHaveBeenCalledTimes(1);
     expect(mapMatchValhallaRouteMock.mock.calls[0][0].polyline).toEqual(BASE_ROUTE.polyline);
-    expect(fetchValhallaRouteMock).toHaveBeenCalledTimes(2);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(2);
     expect(result.candidates.every((candidate) => candidate.detour.precise === false)).toBe(true);
   });
 
@@ -237,9 +265,9 @@ describe("search — Valhalla map-match와 후보 경로", () => {
       FAKE_DEPS,
     );
 
-    expect(fetchValhallaRouteMock).toHaveBeenCalledTimes(2);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(2);
     expect(
-      fetchValhallaRouteMock.mock.calls.map(([options]) => options.waypoint),
+      fetchValhallaRouteSummaryMock.mock.calls.map(([options]) => options.waypoint),
     ).toEqual([onRoute.station.location, detour.station.location]);
     expect(result.stage).toBe("DETOUR");
     expect(result.candidates).toHaveLength(2);
@@ -256,11 +284,11 @@ describe("search — Valhalla map-match와 후보 경로", () => {
   it("STAGE 1에서 이미 시도한 후보는 측정 실패 후 확장 단계에서 중복 측정하지 않는다", async () => {
     const attempted = collected({ id: "ATTEMPTED" });
     collectStationsMock.mockResolvedValue({ stations: [attempted] });
-    fetchValhallaRouteMock.mockRejectedValue(new Error("route unavailable"));
+    fetchValhallaRouteSummaryMock.mockRejectedValue(new Error("route unavailable"));
 
     const result = await search(detourInput(), undefined, FAKE_DEPS);
 
-    expect(fetchValhallaRouteMock).toHaveBeenCalledTimes(1);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(1);
     expect(result.candidates).toEqual([]);
   });
 
@@ -331,7 +359,7 @@ describe("search — Valhalla map-match와 후보 경로", () => {
       }
       return { stations: [] };
     });
-    fetchValhallaRouteMock.mockResolvedValue({
+    fetchValhallaRouteSummaryMock.mockResolvedValue({
       ...BASE_ROUTE,
       distanceM: BASE_ROUTE.distanceM + 1_000,
       durationS: BASE_ROUTE.durationS + 60,
@@ -414,7 +442,7 @@ describe("search — Valhalla map-match와 후보 경로", () => {
         collected({ id: "FAILED", location: wgs84(37.002, 127.2) }),
       ],
     });
-    fetchValhallaRouteMock.mockImplementation(async ({ waypoint }) => {
+    fetchValhallaRouteSummaryMock.mockImplementation(async ({ waypoint }) => {
       if (waypoint?.lat !== 37.0) throw new Error("candidate route failed");
       return BASE_ROUTE;
     });
@@ -434,12 +462,12 @@ describe("search — Valhalla map-match와 후보 경로", () => {
 
     await search(baseInput(), undefined, FAKE_DEPS);
     const mapMatchCalls = mapMatchValhallaRouteMock.mock.calls.length;
-    const routeCalls = fetchValhallaRouteMock.mock.calls.length;
+    const routeCalls = fetchValhallaRouteSummaryMock.mock.calls.length;
 
     await search(baseInput(), undefined, FAKE_DEPS);
 
     expect(mapMatchValhallaRouteMock).toHaveBeenCalledTimes(mapMatchCalls);
-    expect(fetchValhallaRouteMock).toHaveBeenCalledTimes(routeCalls);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(routeCalls);
   });
 
   it("기본 경로 map-match가 모두 실패하면 후보별 무료 경로로 대체하지 않는다", async () => {
@@ -448,7 +476,7 @@ describe("search — Valhalla map-match와 후보 경로", () => {
 
     const result = await search(baseInput(), undefined, FAKE_DEPS);
 
-    expect(fetchValhallaRouteMock).not.toHaveBeenCalled();
+    expect(fetchValhallaRouteSummaryMock).not.toHaveBeenCalled();
     expect(result.candidates).toEqual([]);
     expect(result.warnings).toContainEqual(
       expect.objectContaining({ code: "VALHALLA_UNAVAILABLE" }),
@@ -461,7 +489,7 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
     collectStationsMock.mockResolvedValue({
       stations: [collected({ id: "TOO_LONG", location: wgs84(37.05, 127.15), price: 1500 })],
     });
-    fetchValhallaRouteMock.mockResolvedValue({
+    fetchValhallaRouteSummaryMock.mockResolvedValue({
       ...BASE_ROUTE,
       distanceM: BASE_ROUTE.distanceM + 5_000,
       durationS: BASE_ROUTE.durationS + 1_800,
@@ -485,7 +513,7 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
 
     const result = await search(detourInput(), undefined, FAKE_DEPS);
 
-    expect(fetchValhallaRouteMock).toHaveBeenCalledTimes(1);
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(1);
     expect(result.candidates).toHaveLength(1);
     expect(result.candidates[0].netSaving).toBeLessThan(0);
     expect(result.candidates[0].reason).toContain("손해입니다");
@@ -496,7 +524,7 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
     collectStationsMock.mockResolvedValue({
       stations: [collected({ id: "ACTUAL_LOSS", location: wgs84(37.003, 127.15), price: 1890 })],
     });
-    fetchValhallaRouteMock.mockResolvedValue({
+    fetchValhallaRouteSummaryMock.mockResolvedValue({
       ...BASE_ROUTE,
       distanceM: BASE_ROUTE.distanceM + 5_000,
       durationS: BASE_ROUTE.durationS + 600,

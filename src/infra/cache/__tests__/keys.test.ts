@@ -5,6 +5,7 @@ import {
   gridSnapWgs84,
   valhallaRouteKey,
   valhallaTraceRouteKey,
+  valhallaMeasurementKey,
 } from "../keys";
 import { wgs84 } from "@/domain/types";
 
@@ -90,6 +91,13 @@ describe("Valhalla cache keys", () => {
   const origin = wgs84(37.42, 127.12);
   const destination = wgs84(37.88, 127.73);
   const waypoint = wgs84(37.6, 127.4);
+
+  it("측정 캐시는 O/D·서버별로 격리하고 끝 슬래시는 정규화한다", () => {
+    const key = valhallaMeasurementKey("dev", origin, destination, "http://local:8002");
+    expect(key).toBe(valhallaMeasurementKey("dev", origin, destination, "http://local:8002/"));
+    expect(key).not.toBe(valhallaMeasurementKey("dev", origin, destination, "https://prod"));
+    expect(key).not.toBe(valhallaMeasurementKey("dev", destination, origin, "http://local:8002"));
+  });
 
   it("경유지 포함 여부와 좌표가 경로 키에 반영된다", () => {
     expect(valhallaRouteKey("dev", origin, destination)).not.toBe(

@@ -1188,6 +1188,7 @@ Score_balanced(s) = TotalCost(s) + (ΔT(s)/60) × V_TIME     [원]
 | `VALHALLA_ROUTE_CONCURRENCY`    | 8           | 개     | 검색 단계 Valhalla 동시 요청 수                                      | 후보 수·응답 시간 실측 후 조정                                                                        |
 | `VALHALLA_TIMEOUT_MS`           | 5,000       | ms    | Valhalla 단일 요청 타임아웃                                          | 검색 응답 시간과 실패율 실측 후 조정                                                                  |
 | `VALHALLA_CACHE_TTL_S`          | 3,600       | s     | Valhalla map-match·경유 경로 캐시 기간                               | 도로망 데이터 갱신 주기와 검색 재사용률                                                               |
+| `VALHALLA_MEASUREMENT_BATCH_SIZE` | 64 | 개 | 후보 측정치 중간 캐시 저장 단위 | 후보 수를 제한하지 않으며 기존 동시성으로 전부 측정 |
 | `V_TIME`                        | 200         | 원/분 | 균형 모드 시간 가치                                                  |                                                                                                       |
 | `OUTLIER_SIGMA`                 | 3           | σ     | 이상 가격 제외 기준                                                  |                                                                                                       |
 | `DETOUR_CAP_RATIO`              | 0.5         | —     | 우회 **거리**가 `D_base`의 이 비율을 넘으면 제외                     | **`D_base < MIN_ROUTE_DISTANCE`면 대신 `SHORT_ROUTE_DETOUR_TIME_CAP_S` 적용** (Phase 9·11 — §10.1 A6) |

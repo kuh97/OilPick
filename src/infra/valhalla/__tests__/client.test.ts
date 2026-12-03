@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../../tests/msw/server";
 import valhallaFixture from "../../../../tests/fixtures/valhalla-route.json";
 import { wgs84 } from "@/domain/types";
-import { fetchValhallaRoute, mapMatchValhallaRoute } from "../client";
+import { fetchValhallaRoute, fetchValhallaRouteSummary, mapMatchValhallaRoute } from "../client";
 import { decodePolyline6 } from "../mapper";
 
 const VALHALLA_BASE_URL = "http://127.0.0.1:8002";
@@ -63,6 +63,33 @@ describe("fetchValhallaRoute", () => {
         timeoutMs: 1_000,
       }),
     ).rejects.toThrow(/Valhalla 응답 파싱 실패/);
+  });
+});
+
+describe("fetchValhallaRouteSummary", () => {
+  it("같은 경유지와 costing으로 요청하고 길안내·폴리라인 없이 m·s를 읽는다", async () => {
+    server.use(http.post(`${VALHALLA_BASE_URL}/route`, async ({ request }) => {
+      expect(await request.json()).toMatchObject({
+        costing: "auto", units: "kilometers", directions_type: "none",
+        locations: [
+          {lat: 37, lon: 127, type: "break"},
+          {lat: 37.0001, lon: 127.0001, type: "break"},
+          {lat: 37.001, lon: 127.0005, type: "break"},
+        ],
+      });
+      return HttpResponse.json({trip: {status: 0, summary: valhallaFixture.trip.summary}});
+    }));
+    expect(await fetchValhallaRouteSummary({origin: ORIGIN, destination: DESTINATION,
+      waypoint: wgs84(37.0001, 127.0001), baseUrl: VALHALLA_BASE_URL, timeoutMs: 1000}))
+      .toEqual({distanceM: 123, durationS: 43});
+  });
+
+  it("경로 실패나 음수 거리 응답을 정상 측정치로 받지 않는다", async () => {
+    for (const trip of [{status: 1, summary: {length: 1, time: 2}}, {status: 0, summary: {length: -1, time: 2}}]) {
+      server.use(http.post(`${VALHALLA_BASE_URL}/route`, () => HttpResponse.json({trip})));
+      await expect(fetchValhallaRouteSummary({origin: ORIGIN, destination: DESTINATION,
+        baseUrl: VALHALLA_BASE_URL, timeoutMs: 1000})).rejects.toThrow(/응답 파싱 실패/);
+    }
   });
 });
 

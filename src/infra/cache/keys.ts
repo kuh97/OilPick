@@ -86,6 +86,17 @@ export function valhallaRouteKey(
   )}`;
 }
 
+/** 후보의 거리·시간을 O/D별로 묶는다. 기존 전체 경로 캐시와 분리한다. */
+export function valhallaMeasurementKey(
+  prefix: string,
+  origin: WGS84Point,
+  destination: WGS84Point,
+  baseUrl: string,
+): string {
+  const source = createHash("sha256").update(baseUrl.replace(/\/$/, "")).digest("hex").slice(0, 12);
+  return `${prefix}:valhalla:measurements:v1:${source}:${pointsHash([origin, destination])}`;
+}
+
 /**
  * 장소 검색 캐시 키 (24시간 TTL).
  * Phase 4 (카카오 infra)에서 사용.

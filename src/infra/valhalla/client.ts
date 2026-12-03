@@ -5,7 +5,7 @@
 
 import { env } from "@/infra/env";
 import type { BaseRoute, WGS84Point } from "@/domain/types";
-import { ValhallaResponseSchema } from "./schema";
+import { ValhallaResponseSchema, ValhallaSummaryResponseSchema } from "./schema";
 import { mapValhallaResponse } from "./mapper";
 import { postValhallaJson } from "./http";
 
@@ -57,6 +57,31 @@ export async function fetchValhallaRoute(
     options.signal,
   );
   return mapResponse(raw);
+}
+
+/** 같은 route 탐색에서 거리·시간만 읽고 폴리라인 복호화와 길안내 생성을 생략한다. */
+export async function fetchValhallaRouteSummary(
+  options: ValhallaRouteOptions,
+): Promise<Pick<BaseRoute, "distanceM" | "durationS">> {
+  const raw = await postValhallaJson(
+    endpoint(options.baseUrl ?? env.VALHALLA_BASE_URL, "route"),
+    {
+      locations: [
+        location(options.origin, "break"),
+        ...(options.waypoint ? [location(options.waypoint, "break")] : []),
+        location(options.destination, "break"),
+      ],
+      costing: "auto", units: "kilometers", directions_type: "none",
+    },
+    options.timeoutMs,
+    options.signal,
+  );
+  const parsed = ValhallaSummaryResponseSchema.safeParse(raw);
+  if (!parsed.success) throw new Error(`Valhalla 거리·시간 응답 파싱 실패: ${parsed.error.message}`);
+  return {
+    distanceM: Math.round(parsed.data.trip.summary.length * 1000),
+    durationS: Math.round(parsed.data.trip.summary.time),
+  };
 }
 
 export async function mapMatchValhallaRoute(

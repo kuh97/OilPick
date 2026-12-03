@@ -207,6 +207,14 @@ pnpm verify:detour "출발지" "목적지" [GASOLINE|DIESEL|LPG] [샘플수]
 #   예: pnpm verify:detour "원익홀딩스 본사" "수내역 수인분당선" GASOLINE 40
 ```
 
+검색 성능을 같은 조건으로 두 번 측정하려면 아래 명령을 실행합니다. 기존 캐시는 삭제하지
+않으며 `PROBE_CACHE_NAMESPACE`를 매번 다른 값으로 주면 후보 측정 캐시가 없는 첫 검색을
+재현합니다. 전체 시간·Redis 읽기/쓰기/전송량·Valhalla 호출 수·반복 결과 일치 여부를 출력합니다.
+
+```bash
+PROBE_CACHE_NAMESPACE=verify-search-20261203 pnpm exec tsx --env-file=.env.local scripts/verify/search-performance.mts 37.550728980328884 126.86557100595411 37.26826191449673 127.20289061822788
+```
+
 ### 데이터 파이프라인
 
 ```bash

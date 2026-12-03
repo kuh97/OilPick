@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import * as P from "../params";
 
 describe("params — 상수 불변식", () => {
+  it("측정치 저장 단위는 양의 정수이며 동시 요청 수 이상이다", () => {
+    expect(Number.isSafeInteger(P.VALHALLA_MEASUREMENT_BATCH_SIZE)).toBe(true);
+    expect(P.VALHALLA_MEASUREMENT_BATCH_SIZE).toBeGreaterThanOrEqual(P.VALHALLA_ROUTE_CONCURRENCY);
+  });
   it("거리 경계가 단조증가한다", () => {
     expect(P.ON_ROUTE_PREFILTER_MAX_M).toBeLessThan(P.T2_MAX);
     expect(P.T2_MAX).toBeLessThan(P.T3_MAX);

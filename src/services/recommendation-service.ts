@@ -8,6 +8,7 @@ import { getRoute } from "./route-service";
 import { collectStations } from "./station-service";
 import { computeReferencePrice } from "./price-service";
 import { logSearch } from "./event-service";
+import { createRouteMeasurements } from "./valhalla-measurement-service";
 import { getRedis } from "@/infra/cache/redis";
 import { getDb } from "@/infra/db/client";
 import { findNearestRoadLinkProbes } from "@/infra/db/repositories";
@@ -40,12 +41,10 @@ import {
   VALHALLA_ROUTE_CONCURRENCY,
   VALHALLA_TIMEOUT_MS,
   VALHALLA_CACHE_TTL_S,
+  VALHALLA_MEASUREMENT_BATCH_SIZE,
 } from "@/domain/params";
-import { valhallaRouteKey, valhallaTraceRouteKey } from "@/infra/cache/keys";
-import {
-  fetchValhallaRoute,
-  mapMatchValhallaRoute,
-} from "@/infra/valhalla/client";
+import { valhallaTraceRouteKey } from "@/infra/cache/keys";
+import { mapMatchValhallaRoute } from "@/infra/valhalla/client";
 import type {
   SearchInput,
   SearchResult,
@@ -470,68 +469,44 @@ async function measureCandidates(
   candidates: readonly InternalCandidate[],
   baselines: ReadonlyMap<string, BaseRoute>,
   options: {
-    redis: RedisLike;
-    prefix: string;
-    origin: SearchInput["origin"];
-    destination: SearchInput["destination"];
-    baseUrl?: string;
-    timeoutMs: number;
+    measurements: Awaited<ReturnType<typeof createRouteMeasurements>>;
     concurrency: number;
     signal?: AbortSignal;
   },
 ): Promise<MeasureResult[]> {
-  return mapWithConcurrency(candidates, options.concurrency, async (item) => {
-    const baseline = baselines.get(routeFingerprint(item.route.route));
-    if (!baseline) return { candidate: null };
-
-    const key = valhallaRouteKey(
-      options.prefix,
-      options.origin,
-      options.destination,
-      item.station.location,
+  const routeBaselines = new Map(
+    [...new Set(candidates.map((item) => item.route))]
+      .map((variant) => [variant, baselines.get(routeFingerprint(variant.route))]),
+  );
+  const unique = [...new Map(candidates
+    .filter((item) => routeBaselines.get(item.route))
+    .map((item) => [item.station.id, item])).values()];
+  const viaRoutes = new Map<string, Awaited<ReturnType<typeof options.measurements.measure>>>();
+  for (let offset = 0; offset < unique.length; offset += VALHALLA_MEASUREMENT_BATCH_SIZE) {
+    options.signal?.throwIfAborted();
+    await mapWithConcurrency(
+      unique.slice(offset, offset + VALHALLA_MEASUREMENT_BATCH_SIZE),
+      options.concurrency,
+      async (item) => {
+        viaRoutes.set(item.station.id, await options.measurements.measure(item.station.location));
+      },
     );
-    const cached = await getCachedValhallaRoute(options.redis, key);
-    if (cached) {
-      const detour = computeDetourFromRoutes(baseline, cached);
-      return {
-        candidate: {
-          ...item,
-          tier: classifyByDetour(detour.durationS, detour.distanceM),
-          detourDistanceM: detour.distanceM,
-          detourDurationS: detour.durationS,
-          precise: false,
-          viaDistanceM: cached.distanceM,
-          viaDurationS: cached.durationS,
-        },
-      };
-    }
-
-    try {
-      const viaRoute = await fetchValhallaRoute({
-        origin: options.origin,
-        destination: options.destination,
-        waypoint: item.station.location,
-        baseUrl: options.baseUrl,
-        timeoutMs: options.timeoutMs,
-        signal: options.signal,
-      });
-      await cacheValhallaRoute(options.redis, key, viaRoute);
-      const detour = computeDetourFromRoutes(baseline, viaRoute);
-      return {
-        candidate: {
-          ...item,
-          tier: classifyByDetour(detour.durationS, detour.distanceM),
-          detourDistanceM: detour.distanceM,
-          detourDurationS: detour.durationS,
-          precise: false,
-          viaDistanceM: viaRoute.distanceM,
-          viaDurationS: viaRoute.durationS,
-        },
-      };
-    } catch {
-      options.signal?.throwIfAborted();
-      return { candidate: null };
-    }
+    await options.measurements.flush();
+  }
+  return candidates.map((item) => {
+    const baseline = routeBaselines.get(item.route);
+    const viaRoute = viaRoutes.get(item.station.id);
+    if (!baseline || !viaRoute) return { candidate: null };
+    const detour = computeDetourFromRoutes(baseline, viaRoute);
+    return { candidate: {
+      ...item,
+      tier: classifyByDetour(detour.durationS, detour.distanceM),
+      detourDistanceM: detour.distanceM,
+      detourDurationS: detour.durationS,
+      precise: false,
+      viaDistanceM: viaRoute.distanceM,
+      viaDurationS: viaRoute.durationS,
+    } };
   });
 }
 
@@ -650,36 +625,39 @@ export async function search(
     selfOnly: input.filters.selfOnly,
   };
   onProgress?.({ type: "progress", step: "COLLECT" });
-  // STAGE 1은 경로상 후보를 놓치지 않도록 좁은 사전 범위만 조회한다.
-  const stage1Internal = await collectInternalCandidates(baseRoutes, {
-    marginM: ON_ROUTE_PREFILTER_MAX_M,
-    maxDistanceM: ON_ROUTE_PREFILTER_MAX_M,
-    fuel: input.vehicle.fuel,
-    filters,
-    now,
-    db,
-  });
-  // P_ref는 기존 계약대로 d_perp ≤ T2_MAX 전체의 가격 표본을 사용한다.
-  // 이 조회 결과는 기준가 계산 전용이며 Valhalla 후보 측정에는 사용하지 않는다.
-  const referencePool = dedupeForReference(
-    await collectInternalCandidates(baseRoutes, {
-      marginM: T2_MAX,
-      maxDistanceM: T2_MAX,
-      fuel: input.vehicle.fuel,
-      filters,
-      now,
-      db,
+  const valhallaTimeoutMs = deps.valhallaTimeoutMs ?? VALHALLA_TIMEOUT_MS;
+  const valhallaConcurrency =
+    deps.valhallaConcurrency ?? VALHALLA_ROUTE_CONCURRENCY;
+  // 서로 독립적인 DB 조회·기본 경로 보정·캐시 읽기는 병렬로 실행한다.
+  const [stage1Internal, priceResult, measurements, baselineResults] = await Promise.all([
+    collectInternalCandidates(baseRoutes, {
+      marginM: ON_ROUTE_PREFILTER_MAX_M,
+      maxDistanceM: ON_ROUTE_PREFILTER_MAX_M,
+      fuel: input.vehicle.fuel, filters, now, db,
     }),
-  );
-  deps.signal?.throwIfAborted();
-  const priceResult = await computeReferencePrice({
-    t1t2Prices: referencePool
-      .filter((item) => item.dPerp <= T2_MAX)
-      .map((item) => item.price),
-    pool: referencePool.map((item) => ({ sigunCd: item.station.sigunCd })),
-    fuel: input.vehicle.fuel,
-    db,
-  });
+    collectInternalCandidates(baseRoutes, {
+      marginM: T2_MAX, maxDistanceM: T2_MAX,
+      fuel: input.vehicle.fuel, filters, now, db,
+    }).then((pool) => {
+      deps.signal?.throwIfAborted();
+      // 기준가 표본은 후보 측정 범위와 독립적으로 유지한다.
+      const referencePool = dedupeForReference(pool);
+      return computeReferencePrice({
+        t1t2Prices: referencePool.filter((item) => item.dPerp <= T2_MAX).map((item) => item.price),
+        pool: referencePool.map((item) => ({sigunCd: item.station.sigunCd})),
+        fuel: input.vehicle.fuel, db,
+      });
+    }),
+    createRouteMeasurements({
+      redis, prefix, origin: input.origin, destination: input.destination,
+      baseUrl: deps.valhallaBaseUrl ?? env.VALHALLA_BASE_URL,
+      timeoutMs: valhallaTimeoutMs, signal: deps.signal,
+    }),
+    mapMatchBaseRoutes(baseRoutes, {
+      redis, prefix, baseUrl: deps.valhallaBaseUrl,
+      timeoutMs: valhallaTimeoutMs, concurrency: valhallaConcurrency, signal: deps.signal,
+    }),
+  ]);
   deps.signal?.throwIfAborted();
   const referencePrice = priceResult?.price ?? null;
   const refPriceSource = priceResult?.source ?? null;
@@ -692,29 +670,13 @@ export async function search(
     onProgress?.({ type: "warning", data: warning });
   }
 
-  const valhallaTimeoutMs = deps.valhallaTimeoutMs ?? VALHALLA_TIMEOUT_MS;
-  const valhallaConcurrency =
-    deps.valhallaConcurrency ?? VALHALLA_ROUTE_CONCURRENCY;
-  const baselineResults = await mapMatchBaseRoutes(baseRoutes, {
-    redis,
-    prefix,
-    baseUrl: deps.valhallaBaseUrl,
-    timeoutMs: valhallaTimeoutMs,
-    concurrency: valhallaConcurrency,
-    signal: deps.signal,
-  });
   const baselines = new Map(
     baselineResults.flatMap((result) =>
       result.route ? [[result.key, result.route] as const] : [],
     ),
   );
   const stage1MeasuredResults = await measureCandidates(stage1Internal, baselines, {
-    redis,
-    prefix,
-    origin: input.origin,
-    destination: input.destination,
-    baseUrl: deps.valhallaBaseUrl,
-    timeoutMs: valhallaTimeoutMs,
+    measurements,
     concurrency: valhallaConcurrency,
     signal: deps.signal,
   });
@@ -816,12 +778,7 @@ export async function search(
     expansionInternal,
     baselines,
     {
-      redis,
-      prefix,
-      origin: input.origin,
-      destination: input.destination,
-      baseUrl: deps.valhallaBaseUrl,
-      timeoutMs: valhallaTimeoutMs,
+      measurements,
       concurrency: valhallaConcurrency,
       signal: deps.signal,
     },
