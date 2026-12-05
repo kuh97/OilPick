@@ -85,8 +85,8 @@ export function recomputeCandidate(
 /**
  * 재계산 + 모드 기준 재정렬까지 한 번에. referencePrice가 없으면(A14) 가격순.
  *
- * 서버(`recommendation-service.finalizeCandidates`)와 **같은 정렬 규칙**이어야 한다.
- * 경로상·우회 티어는 배지로만 표시하고, 전체 후보를 선택한 모드 점수로 정렬한다.
+ * 서버가 공통 추천 기준으로 구성한 후보를 현재 선택한 모드 점수로 정렬한다.
+ * 경로상·우회 티어는 배지로만 표시한다.
  * 현재 검색 결과는 모두 `precise:false`로 시작하지만, 점수가 같을 때는 이미 Kakao로
  * 확인된 후보를 안정적인 보조 기준으로 먼저 보여준다.
  */

@@ -113,6 +113,10 @@ const BASE_PRIORITIES: readonly RoutePriority[] = [
   "DISTANCE",
 ];
 
+// 검색 응답에 담을 공통 후보는 항상 기본 "추천" 기준으로 선정한다.
+// input.mode는 API 호환성을 위해 받지만, 화면에서 받은 후보를 다시 정렬하는 용도다.
+const SEARCH_SELECTION_MODE: Mode = "balanced";
+
 function priorityRank(priority: RoutePriority): number {
   return BASE_PRIORITIES.indexOf(priority);
 }
@@ -720,7 +724,7 @@ export async function search(
       dedupeByStation(items),
       referencePrice,
       input.vehicle,
-      input.mode,
+      SEARCH_SELECTION_MODE,
       filters.facilities.length > 0,
     ),
     referencePrice,
@@ -830,7 +834,7 @@ export async function search(
     dedupeByStation([...onRoute, ...finalDetours]),
     referencePrice,
     input.vehicle,
-    input.mode,
+    SEARCH_SELECTION_MODE,
     filters.facilities.length > 0,
   );
   const partialRadiusM = finalDetourRadiusM(partialCandidates);

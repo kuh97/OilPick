@@ -1210,7 +1210,8 @@ recommendation-service
   │
   │  └─ 검색 결과는 Valhalla 실측을 사용하지만 precise:false. 최종 Kakao 확인은 상세 `/api/detour`에서 1곳만 계산
   │      최종 목록 = STAGE 1 경로상 + STAGE 2 실제 우회 결과. 같은 주유소는 한 번만 표시
-  │      티어 우선순위 없이 현재 모드 점수로 정렬하고 경로상 후보는 전부 보존
+  │      티어 우선순위 없이 공통 추천(균형) 기준으로 후보를 선정하고 경로상 후보는 전부 보존
+  │      화면은 응답 후보를 현재 선택한 모드로 다시 정렬
   │   ═══▶ SSE: result
   │
   └─▶ event-service.logSearch (비동기 · Phase 11)

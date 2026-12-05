@@ -540,7 +540,7 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
     expect(result.candidates[0].netSaving).toBeLessThan(0);
   });
 
-  it("우회 후보도 티어·추천 게이트 없이 선택 모드 점수로 정렬한다", async () => {
+  it("우회 후보는 요청 모드와 무관하게 공통 추천 기준으로 정렬한다", async () => {
     collectStationsMock.mockResolvedValue({
       stations: [
         collected({ id: "CHEAP", location: wgs84(37.05, 127.1), price: 1700 }),
@@ -549,7 +549,7 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
     });
 
     const result = await search(
-      detourInput({ maxDetourDistanceKm: 10, mode: "minCost" }),
+      detourInput({ maxDetourDistanceKm: 10, mode: "minDistance" }),
       undefined,
       FAKE_DEPS,
     );
@@ -560,6 +560,44 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
     ]);
     expect(result.candidates[0].netSaving).toBeGreaterThan(0);
     expect(result.candidates[1].netSaving).toBeLessThan(0);
+  });
+
+  it("검색 당시 모드가 달라도 공통 후보 선정 결과는 같다", async () => {
+    collectStationsMock.mockResolvedValue({
+      stations: [
+        collected({ id: "CHEAP_LONG", location: wgs84(37.05, 127.1), price: 1450 }),
+        collected({ id: "EXPENSIVE_SHORT", location: wgs84(37.05, 127.2), price: 1500 }),
+      ],
+    });
+    fetchValhallaRouteSummaryMock.mockImplementation(async ({ waypoint }) =>
+      waypoint?.lng === 127.1
+        ? {
+            ...BASE_ROUTE,
+            distanceM: BASE_ROUTE.distanceM + 4_000,
+            durationS: BASE_ROUTE.durationS + 600,
+          }
+        : BASE_ROUTE,
+    );
+
+    const balanced = await search(
+      detourInput({ mode: "balanced" }),
+      undefined,
+      FAKE_DEPS,
+    );
+    FAKE_DEPS.redis = fakeRedis();
+    const minCost = await search(
+      detourInput({ mode: "minCost" }),
+      undefined,
+      FAKE_DEPS,
+    );
+
+    expect(balanced.candidates.map((candidate) => candidate.station.id)).toEqual([
+      "EXPENSIVE_SHORT",
+      "CHEAP_LONG",
+    ]);
+    expect(minCost.candidates.map((candidate) => candidate.station.id)).toEqual(
+      balanced.candidates.map((candidate) => candidate.station.id),
+    );
   });
 
   it("기준가가 없으면 T2 표본만 가격순으로 반환한다", async () => {
