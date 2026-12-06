@@ -14,6 +14,7 @@ export interface ValhallaRouteOptions {
   origin: WGS84Point;
   destination: WGS84Point;
   waypoint?: WGS84Point;
+  avoidHighway?: boolean;
   baseUrl?: string;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -21,6 +22,7 @@ export interface ValhallaRouteOptions {
 
 export interface ValhallaTraceRouteOptions {
   polyline: ReadonlyArray<WGS84Point>;
+  avoidHighway?: boolean;
   baseUrl?: string;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -32,6 +34,13 @@ function endpoint(baseUrl: string, path: string): string {
 
 function location(point: WGS84Point, type: "break" | "via") {
   return { lat: point.lat, lon: point.lng, type };
+}
+
+function autoCosting(avoidHighway?: boolean) {
+  return {
+    costing: "auto",
+    ...(avoidHighway ? { costing_options: { auto: { use_highways: 0 } } } : {}),
+  };
 }
 
 function parseResponse(raw: unknown) {
@@ -53,7 +62,7 @@ export async function fetchValhallaRoute(
   ];
   const raw = await postValhallaJson(
     endpoint(baseUrl, "route"),
-    { locations, costing: "auto", units: "kilometers" },
+    { locations, ...autoCosting(options.avoidHighway), units: "kilometers" },
     options.timeoutMs,
     options.signal,
   );
@@ -72,7 +81,7 @@ export async function fetchValhallaRouteSummary(
         ...(options.waypoint ? [location(options.waypoint, "break")] : []),
         location(options.destination, "break"),
       ],
-      costing: "auto", units: "kilometers", directions_type: "none",
+      ...autoCosting(options.avoidHighway), units: "kilometers", directions_type: "none",
     },
     options.timeoutMs,
     options.signal,
@@ -111,7 +120,7 @@ export async function mapMatchValhallaRoute(
       endpoint(baseUrl, "trace_route"),
       {
         shape,
-        costing: "auto",
+        ...autoCosting(options.avoidHighway),
         shape_match: "map_snap",
         directions_options: { units: "kilometers" },
         ...(searchRadiusM == null ? {} : { trace_options: { search_radius: searchRadiusM } }),

@@ -62,8 +62,10 @@ function pointsHash(points: ReadonlyArray<WGS84Point>): string {
 export function valhallaTraceRouteKey(
   prefix: string,
   polyline: ReadonlyArray<WGS84Point>,
+  avoidHighway?: boolean,
 ): string {
-  return `${prefix}:valhalla:trace:v2:${pointsHash(polyline)}`;
+  const avoid = avoidHighway ? ":avoid" : "";
+  return `${prefix}:valhalla:trace:v2:${pointsHash(polyline)}${avoid}`;
 }
 
 /** Valhalla 출발지·경유지·목적지 경로 캐시 키. */
@@ -84,9 +86,11 @@ export function valhallaMeasurementKey(
   origin: WGS84Point,
   destination: WGS84Point,
   baseUrl: string,
+  avoidHighway?: boolean,
 ): string {
   const source = createHash("sha256").update(baseUrl.replace(/\/$/, "")).digest("hex").slice(0, 12);
-  return `${prefix}:valhalla:measurements:v1:${source}:${pointsHash([origin, destination])}`;
+  const avoid = avoidHighway ? ":avoid" : "";
+  return `${prefix}:valhalla:measurements:v1:${source}:${pointsHash([origin, destination])}${avoid}`;
 }
 
 /**

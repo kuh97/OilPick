@@ -472,6 +472,20 @@ describe("search — Valhalla map-match와 후보 경로", () => {
     expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(routeCalls);
   });
 
+  it("같은 기본 경로라도 회피 설정별로 Valhalla 요청과 캐시를 분리한다", async () => {
+    collectStationsMock.mockResolvedValue({ stations: [collected()] });
+
+    for (const avoidHighway of [false, true, true, false]) {
+      const result = await search(baseInput({ avoidHighway }), undefined, FAKE_DEPS);
+      expect(result.candidates).toHaveLength(1);
+    }
+
+    expect(mapMatchValhallaRouteMock.mock.calls.map(([options]) => options.avoidHighway))
+      .toEqual([false, true]);
+    expect(fetchValhallaRouteSummaryMock.mock.calls.map(([options]) => options.avoidHighway))
+      .toEqual([false, true]);
+  });
+
   it("기본 경로 map-match가 모두 실패하면 후보별 무료 경로로 대체하지 않는다", async () => {
     collectStationsMock.mockResolvedValue({ stations: [collected({ id: "A1" })] });
     mapMatchValhallaRouteMock.mockRejectedValue(new Error("baseline failed"));

@@ -437,13 +437,14 @@ async function mapMatchBaseRoutes(
     redis: RedisLike;
     prefix: string;
     baseUrl?: string;
+    avoidHighway: boolean;
     timeoutMs: number;
     concurrency: number;
     signal?: AbortSignal;
   },
 ): Promise<BaselineResult[]> {
   return mapWithConcurrency(routes, options.concurrency, async (variant) => {
-    const key = valhallaTraceRouteKey(options.prefix, variant.route.polyline);
+    const key = valhallaTraceRouteKey(options.prefix, variant.route.polyline, options.avoidHighway);
     const cached = await getCachedValhallaRoute(options.redis, key);
     if (cached) return { key: routeFingerprint(variant.route), route: cached };
 
@@ -451,6 +452,7 @@ async function mapMatchBaseRoutes(
       const route = await mapMatchValhallaRoute({
         polyline: variant.route.polyline,
         baseUrl: options.baseUrl,
+        avoidHighway: options.avoidHighway,
         timeoutMs: options.timeoutMs,
         signal: options.signal,
       });
@@ -818,11 +820,13 @@ export async function search(
     }),
     createRouteMeasurements({
       redis, prefix, origin: input.origin, destination: input.destination,
+      avoidHighway: input.avoidHighway,
       baseUrl: deps.valhallaBaseUrl ?? env.VALHALLA_BASE_URL,
       timeoutMs: valhallaTimeoutMs, signal: deps.signal,
     }),
     mapMatchBaseRoutes(baseRoutes, {
       redis, prefix, baseUrl: deps.valhallaBaseUrl,
+      avoidHighway: input.avoidHighway,
       timeoutMs: valhallaTimeoutMs, concurrency: valhallaConcurrency, signal: deps.signal,
     }),
   ]);

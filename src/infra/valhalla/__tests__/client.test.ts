@@ -67,10 +67,11 @@ describe("fetchValhallaRoute", () => {
 });
 
 describe("fetchValhallaRouteSummary", () => {
-  it("같은 경유지와 costing으로 요청하고 길안내·폴리라인 없이 m·s를 읽는다", async () => {
+  it.each([false, true])("회피=%s의 경유 경로 옵션을 보내고 m·s를 읽는다", async (avoidHighway) => {
     server.use(http.post(`${VALHALLA_BASE_URL}/route`, async ({ request }) => {
-      expect(await request.json()).toMatchObject({
+      expect(await request.json()).toEqual({
         costing: "auto", units: "kilometers", directions_type: "none",
+        ...(avoidHighway ? { costing_options: { auto: { use_highways: 0 } } } : {}),
         locations: [
           {lat: 37, lon: 127, type: "break"},
           {lat: 37.0001, lon: 127.0001, type: "break"},
@@ -80,7 +81,8 @@ describe("fetchValhallaRouteSummary", () => {
       return HttpResponse.json({trip: {status: 0, summary: valhallaFixture.trip.summary}});
     }));
     expect(await fetchValhallaRouteSummary({origin: ORIGIN, destination: DESTINATION,
-      waypoint: wgs84(37.0001, 127.0001), baseUrl: VALHALLA_BASE_URL, timeoutMs: 1000}))
+      waypoint: wgs84(37.0001, 127.0001), avoidHighway,
+      baseUrl: VALHALLA_BASE_URL, timeoutMs: 1000}))
       .toEqual({distanceM: 123, durationS: 43});
   });
 
@@ -110,6 +112,7 @@ describe("mapMatchValhallaRoute", () => {
     });
 
     expect(body).toMatchObject({ costing: "auto", shape_match: "map_snap" });
+    expect(body).not.toHaveProperty("costing_options");
     expect(body?.shape).toEqual([
       { lat: 37, lon: 127, type: "break" },
       { lat: 37.0001, lon: 127.0001, type: "via" },
@@ -142,12 +145,14 @@ describe("mapMatchValhallaRoute", () => {
 
     const route = await mapMatchValhallaRoute({
       polyline: [ORIGIN, DESTINATION],
+      avoidHighway: true,
       baseUrl: VALHALLA_BASE_URL,
       timeoutMs: 1_000,
     });
 
     expect(route.polyline.at(-1)).toEqual(DESTINATION);
     expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ costing_options: { auto: { use_highways: 0 } } });
     expect(requests[1]).toEqual({ ...requests[0], trace_options: { search_radius: 100 } });
   });
 

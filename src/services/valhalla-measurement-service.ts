@@ -13,11 +13,13 @@ export async function createRouteMeasurements(options: {
   origin: WGS84Point;
   destination: WGS84Point;
   baseUrl: string;
+  avoidHighway?: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
 }) {
   const key = valhallaMeasurementKey(
     options.prefix, options.origin, options.destination, options.baseUrl,
+    options.avoidHighway,
   );
   const cached = await options.redis.get(key).catch(() => null);
   const summaries = parseRouteMeasurements(cached);
