@@ -79,6 +79,33 @@ describe("getRoute — 캐시 히트", () => {
   });
 });
 
+describe("getRoute — 가까운 좌표의 캐시 분리", () => {
+  it.each(["origin", "destination", "waypoint"] as const)(
+    "%s 좌표가 바뀐 요청은 새로 조회하고 같은 요청만 재사용한다",
+    async (field) => {
+      const redis = fakeRedis();
+      const first = wgs84(37.714225902077295, 126.73503351678447);
+      const second = field === "waypoint"
+        ? wgs84(37.714226902077295, 126.73503351678447)
+        : wgs84(37.711425902077295, 126.73803351678447);
+      const coords: string[] = [];
+      server.use(http.get("https://apis-navi.kakaomobility.com/v1/directions", ({ request }) => {
+        const param = field === "waypoint" ? "waypoints" : field;
+        coords.push(new URL(request.url).searchParams.get(param) ?? "");
+        return HttpResponse.json(directionsFixture);
+      }));
+
+      const base = { origin: ORIGIN, destination: DESTINATION, redis };
+      await getRoute({ ...base, [field]: first });
+      await getRoute({ ...base, [field]: second });
+      await getRoute({ ...base, [field]: second });
+
+      expect(coords).toEqual([`${first.lng},${first.lat}`, `${second.lng},${second.lat}`]);
+      expect(redis.store.size).toBe(2);
+    },
+  );
+});
+
 describe("getRoute — 경로 우선순위", () => {
   it("같은 출발·도착지도 우선순위가 다르면 캐시를 분리한다", async () => {
     const redis = fakeRedis();
