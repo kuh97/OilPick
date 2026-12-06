@@ -540,6 +540,24 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
     expect(result.candidates[0].netSaving).toBeLessThan(0);
   });
 
+  it("우회 후보 15곳을 확보한 뒤 주유비 하한으로 남은 측정을 중단한다", async () => {
+    const detours = Array.from({ length: 20 }, (_, index) =>
+      collected({
+        id: `DET_${index}`,
+        location: wgs84(37.05, 127.05 + index * 0.001),
+        price: index < 15 ? 1400 + index : 2000 + index,
+      }),
+    );
+    collectStationsMock.mockResolvedValue({ stations: detours });
+
+    const result = await search(detourInput(), undefined, FAKE_DEPS);
+
+    expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(16);
+    expect(result.candidates.map((candidate) => candidate.station.id)).toEqual(
+      detours.slice(0, 15).map((candidate) => candidate.station.id),
+    );
+  });
+
   it("우회 후보는 요청 모드와 무관하게 공통 추천 기준으로 정렬한다", async () => {
     collectStationsMock.mockResolvedValue({
       stations: [

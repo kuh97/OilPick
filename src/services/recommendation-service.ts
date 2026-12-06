@@ -9,6 +9,7 @@ import { collectStations } from "./station-service";
 import { computeReferencePrice } from "./price-service";
 import { logSearch } from "./event-service";
 import { createRouteMeasurements } from "./valhalla-measurement-service";
+import type { RouteMeasurements } from "@/infra/cache/valhalla-measurements";
 import { getRedis } from "@/infra/cache/redis";
 import { getDb } from "@/infra/db/client";
 import { findNearestRoadLinkProbes } from "@/infra/db/repositories";
@@ -469,49 +470,200 @@ interface MeasureResult {
   candidate: InternalCandidate | null;
 }
 
+interface CandidateMeasurementGroup {
+  stationId: string;
+  items: InternalCandidate[];
+}
+
+interface CandidateMeasurementResult {
+  key: string;
+  candidate: InternalCandidate | null;
+}
+
+type CandidateViaRoute = RouteMeasurements[string] | null;
+
+function createMeasurementGroups(
+  candidates: readonly InternalCandidate[],
+  baselines: ReadonlyMap<string, BaseRoute>,
+): {
+  routeBaselines: ReadonlyMap<InternalCandidate["route"], BaseRoute | undefined>;
+  groups: CandidateMeasurementGroup[];
+} {
+  const routeBaselines = new Map(
+    [...new Set(candidates.map((item) => item.route))]
+      .map((variant) => [variant, baselines.get(routeFingerprint(variant.route))]),
+  );
+  const grouped = new Map<string, InternalCandidate[]>();
+  for (const item of candidates) {
+    if (!routeBaselines.get(item.route)) continue;
+    const items = grouped.get(item.station.id) ?? [];
+    items.push(item);
+    grouped.set(item.station.id, items);
+  }
+  return {
+    routeBaselines,
+    groups: [...grouped].map(([stationId, items]) => ({ stationId, items })),
+  };
+}
+
+function measureCandidateItem(
+  item: InternalCandidate,
+  routeBaselines: ReadonlyMap<InternalCandidate["route"], BaseRoute | undefined>,
+  viaRoutes: ReadonlyMap<string, CandidateViaRoute>,
+): InternalCandidate | null {
+  const baseline = routeBaselines.get(item.route);
+  const viaRoute = viaRoutes.get(item.station.id);
+  if (!baseline || !viaRoute) return null;
+  const detour = computeDetourFromRoutes(baseline, viaRoute);
+  return {
+    ...item,
+    tier: classifyByDetour(detour.durationS, detour.distanceM),
+    detourDistanceM: detour.distanceM,
+    detourDurationS: detour.durationS,
+    precise: false,
+    viaDistanceM: viaRoute.distanceM,
+    viaDurationS: viaRoute.durationS,
+  };
+}
+
 async function measureCandidates(
   candidates: readonly InternalCandidate[],
   baselines: ReadonlyMap<string, BaseRoute>,
   options: {
     measurements: Awaited<ReturnType<typeof createRouteMeasurements>>;
     concurrency: number;
+    batchSize?: number;
     signal?: AbortSignal;
   },
 ): Promise<MeasureResult[]> {
-  const routeBaselines = new Map(
-    [...new Set(candidates.map((item) => item.route))]
-      .map((variant) => [variant, baselines.get(routeFingerprint(variant.route))]),
-  );
-  const unique = [...new Map(candidates
-    .filter((item) => routeBaselines.get(item.route))
-    .map((item) => [item.station.id, item])).values()];
-  const viaRoutes = new Map<string, Awaited<ReturnType<typeof options.measurements.measure>>>();
-  for (let offset = 0; offset < unique.length; offset += VALHALLA_MEASUREMENT_BATCH_SIZE) {
-    options.signal?.throwIfAborted();
-    await mapWithConcurrency(
-      unique.slice(offset, offset + VALHALLA_MEASUREMENT_BATCH_SIZE),
-      options.concurrency,
-      async (item) => {
-        viaRoutes.set(item.station.id, await options.measurements.measure(item.station.location));
-      },
-    );
-    await options.measurements.flush();
-  }
-  return candidates.map((item) => {
-    const baseline = routeBaselines.get(item.route);
-    const viaRoute = viaRoutes.get(item.station.id);
-    if (!baseline || !viaRoute) return { candidate: null };
-    const detour = computeDetourFromRoutes(baseline, viaRoute);
-    return { candidate: {
-      ...item,
-      tier: classifyByDetour(detour.durationS, detour.distanceM),
-      detourDistanceM: detour.distanceM,
-      detourDurationS: detour.durationS,
-      precise: false,
-      viaDistanceM: viaRoute.distanceM,
-      viaDurationS: viaRoute.durationS,
-    } };
+  const measured = await measureCandidatesInBatches(candidates, baselines, {
+    ...options,
+    batchSize: VALHALLA_MEASUREMENT_BATCH_SIZE,
   });
+  const byKey = new Map(measured.results.map((result) => [result.key, result.candidate]));
+  return candidates.map((item) => ({ candidate: byKey.get(candidateKey(item)) ?? null }));
+}
+
+async function measureCandidatesInBatches(
+  candidates: readonly InternalCandidate[],
+  baselines: ReadonlyMap<string, BaseRoute>,
+  options: {
+    measurements: Awaited<ReturnType<typeof createRouteMeasurements>>;
+    concurrency: number;
+    batchSize?: number;
+    signal?: AbortSignal;
+  },
+  onBatch?: (
+    results: CandidateMeasurementResult[],
+    nextGroup: CandidateMeasurementGroup | undefined,
+  ) => Promise<boolean> | boolean,
+): Promise<{
+  results: CandidateMeasurementResult[];
+  attemptedKeys: Set<string>;
+}> {
+  const { routeBaselines, groups } = createMeasurementGroups(candidates, baselines);
+  const viaRoutes = new Map<string, CandidateViaRoute>();
+  const results: CandidateMeasurementResult[] = [];
+  const attemptedKeys = new Set<string>();
+  const batchSize = Math.max(1, options.batchSize ?? options.concurrency);
+
+  for (let offset = 0; offset < groups.length; offset += batchSize) {
+    options.signal?.throwIfAborted();
+    const groupBatch = groups.slice(offset, offset + batchSize);
+    await mapWithConcurrency(groupBatch, options.concurrency, async (group) => {
+      viaRoutes.set(
+        group.stationId,
+        await options.measurements.measure(group.items[0].station.location),
+      );
+    });
+    await options.measurements.flush();
+
+    const batchResults = groupBatch.flatMap((group) =>
+      group.items.map((item) => {
+        const key = candidateKey(item);
+        attemptedKeys.add(key);
+        return {
+          key,
+          candidate: measureCandidateItem(item, routeBaselines, viaRoutes),
+        };
+      }),
+    );
+    results.push(...batchResults);
+
+    const shouldStop = await onBatch?.(batchResults, groups[offset + batchSize]);
+    if (shouldStop) break;
+  }
+
+  return { results, attemptedKeys };
+}
+
+function commonRecommendationScore(
+  item: InternalCandidate,
+  priceRefWon: number | null,
+  vehicle: Vehicle,
+): number {
+  if (priceRefWon == null) return item.price;
+  return computeScores({
+    priceStationWon: item.price,
+    refuelAmountL: vehicle.refuelAmountL,
+    detourDistanceM: item.detourDistanceM,
+    detourDurationS: item.detourDurationS,
+    efficiencyKmPerL: vehicle.efficiencyKmPerL,
+    timeValuePerMin: vehicle.timeValuePerMin,
+  }).balanced;
+}
+
+function compareByCommonRecommendation(
+  next: InternalCandidate,
+  current: InternalCandidate,
+  priceRefWon: number | null,
+  vehicle: Vehicle,
+): number {
+  const byScore =
+    commonRecommendationScore(next, priceRefWon, vehicle) -
+    commonRecommendationScore(current, priceRefWon, vehicle);
+  if (byScore !== 0) return byScore;
+  const byPrecise = Number(current.precise) - Number(next.precise);
+  if (byPrecise !== 0) return byPrecise;
+  return next.station.id.localeCompare(current.station.id);
+}
+
+function selectTopDetourCandidates(
+  candidates: readonly InternalCandidate[],
+  priceRefWon: number | null,
+  vehicle: Vehicle,
+): InternalCandidate[] {
+  return dedupeByStation([...candidates])
+    .sort((a, b) => compareByCommonRecommendation(a, b, priceRefWon, vehicle))
+    .slice(0, MAX_RESULTS);
+}
+
+function minimumCommonRecommendationScore(
+  item: InternalCandidate,
+  priceRefWon: number | null,
+  vehicle: Vehicle,
+): number {
+  if (priceRefWon == null) return item.price;
+  // 우회 연료비와 시간 비용은 모두 0 이상이므로 주유비가 점수의 하한이다.
+  return Math.round(item.price * vehicle.refuelAmountL);
+}
+
+function isEligibleDetourCandidate(
+  item: InternalCandidate,
+  onRouteStationIds: ReadonlySet<string>,
+  maxDetourDistanceM: number,
+): boolean {
+  return (
+    item.tier === "DETOUR" &&
+    !onRouteStationIds.has(item.station.id) &&
+    item.detourDistanceM <= maxDetourDistanceM &&
+    !exceedsDetourCap({
+      detourDistanceM: item.detourDistanceM,
+      detourDurationS: item.detourDurationS,
+      baseDistanceM: item.route.route.distanceM,
+      baseDurationS: item.route.route.durationS,
+    })
+  );
 }
 
 function finalDetourRadiusM(
@@ -775,10 +927,19 @@ export async function search(
     db,
   });
   const stage1AttemptedKeys = new Set(stage1Internal.map(candidateKey));
-  const expansionInternal = expandedInternal.filter(
-    (item) => !stage1AttemptedKeys.has(candidateKey(item)),
+  const expansionInternal = expandedInternal
+    .filter((item) => !stage1AttemptedKeys.has(candidateKey(item)))
+    .sort((a, b) => a.price - b.price || a.station.id.localeCompare(b.station.id));
+  const onRouteStationIds = new Set(onRoute.map((item) => item.station.id));
+  const initialDetours = measured.filter((item) =>
+    isEligibleDetourCandidate(item, onRouteStationIds, maxDetourDistanceM),
   );
-  const expansionMeasuredResults = await measureCandidates(
+  let selectedDetours = selectTopDetourCandidates(
+    initialDetours,
+    referencePrice,
+    input.vehicle,
+  );
+  const expansionMeasurement = await measureCandidatesInBatches(
     expansionInternal,
     baselines,
     {
@@ -786,50 +947,63 @@ export async function search(
       concurrency: valhallaConcurrency,
       signal: deps.signal,
     },
+    async (batchResults, nextGroup) => {
+      const batchCandidates = batchResults.flatMap((result) =>
+        result.candidate
+          ? [{ ...result.candidate, tier: "DETOUR" as const }]
+          : [],
+      );
+      selectedDetours = selectTopDetourCandidates(
+        [
+          ...selectedDetours,
+          ...batchCandidates.filter((item) =>
+            isEligibleDetourCandidate(item, onRouteStationIds, maxDetourDistanceM),
+          ),
+        ],
+        referencePrice,
+        input.vehicle,
+      );
+      if (!nextGroup || selectedDetours.length < MAX_RESULTS) return false;
+      const worst = selectedDetours[selectedDetours.length - 1];
+      const lowerBound = minimumCommonRecommendationScore(
+        nextGroup.items[0],
+        referencePrice,
+        input.vehicle,
+      );
+      return (
+        lowerBound >
+        commonRecommendationScore(worst, referencePrice, input.vehicle)
+      );
+    },
   );
   // STAGE 2는 우회 탐색 결과다. Valhalla가 ΔT·ΔD를 작게 계산하더라도
   // STAGE 1의 300m 사전 범위를 벗어난 후보를 경로상으로 승격하지 않는다.
-  const expansionMeasured = expansionMeasuredResults.flatMap((result) =>
+  const expansionMeasured = expansionMeasurement.results.flatMap((result) =>
     result.candidate
       ? [{ ...result.candidate, tier: "DETOUR" as const }]
       : [],
   );
   measured = [...measured, ...expansionMeasured];
-  const allInternal = dedupeByCandidateKey([
-    ...stage1Internal,
-    ...expandedInternal,
+  const attemptedKeys = new Set([
+    ...stage1AttemptedKeys,
+    ...expansionMeasurement.attemptedKeys,
   ]);
   const failureCount =
     baselineResults.filter((result) => result.route == null).length +
-    allInternal.length -
+    attemptedKeys.size -
     new Set(measured.map(candidateKey)).size;
   emitValhallaWarning(failureCount, measured.length);
   onProgress?.({ type: "progress", step: "PRECISE" });
 
-  const onRouteStationIds = new Set(onRoute.map((item) => item.station.id));
   const distanceDropped = measured.filter(
     (item) =>
       item.tier === "DETOUR" &&
       !onRouteStationIds.has(item.station.id) &&
       item.detourDistanceM > maxDetourDistanceM,
   );
-  // 실제 허용 거리 안에 있고 안전 상한을 넘지 않는 후보는 모두 남긴다.
+  // 실제 허용 거리 안에 있고 안전 상한을 넘은 후보 중 공통 추천 기준 상위만 남긴다.
   // NetSaving은 카드의 이득/손해 표시 기준이지, 후보 삭제나 티어 우선 정렬 기준이 아니다.
-  const detourPool = measured.filter(
-    (item) =>
-      item.tier === "DETOUR" &&
-      !onRouteStationIds.has(item.station.id) &&
-      item.detourDistanceM <= maxDetourDistanceM,
-  );
-  const finalDetours = dedupeByStation(detourPool).filter(
-    (item) =>
-      !exceedsDetourCap({
-        detourDistanceM: item.detourDistanceM,
-        detourDurationS: item.detourDurationS,
-        baseDistanceM: item.route.route.distanceM,
-        baseDurationS: item.route.route.durationS,
-      }),
-  );
+  const finalDetours = selectedDetours;
   const partialCandidates = finalizeCandidates(
     dedupeByStation([...onRoute, ...finalDetours]),
     referencePrice,

@@ -367,8 +367,14 @@ JSON API로 한 번에 받을 수 없지만, "과거 판매가격" CSV가 전국
 전체 시간은 기존 16.1~20.6초에서 약 3.9~6.0초로 줄었습니다. 마지막 연속 비교는
 기존 16.2초·개선 4.1초·개선 재검색 3.9초였고 전체 결과가 일치했습니다. 별도 후보 캐시 공간으로
 측정한 첫 검색은 중간 구현 22.3초·최종 구현 단독 실행 33.9초로 편차가 있어, 첫 검색의
-시간초과가 해결됐다고 판단하지 않습니다. 후보 경유 계산은 여전히 최대 794회 필요합니다.
+시간초과가 해결됐다고 판단하지 않습니다. 이 시점의 기존 구조에서는 후보 경유 계산이 여전히 최대 794회 필요했습니다.
 기존·개선 결과의 searchId를 제외한 전체 비교에서 후보·정렬·금액·거리·시간이 같음을 확인했습니다.
+
+**Top-K 검증 (2026-12-05, 같은 노선·같은 DB, 후보 측정 캐시 공간 분리).** 전체 검사와 Top-K를
+같은 코드·같은 입력으로 연속 실행했습니다. 전체 검사는 Valhalla 경유 호출 826회·약 30.1초,
+Top-K는 418회·약 14.3초였습니다. 호출 408회(약 49.4%)를 줄였고 최종 후보 ID 18개가
+완전히 일치했으며 두 실행 모두 경고가 없었습니다. 이 수치는 노선·가격 분포에 따라 달라지므로
+고정 절감률로 보지 않고, 운영 로그에서 실제 검사 수와 전체 시간을 계속 확인해야 합니다.
 
 Matrix는 대체하지 않았습니다. 같은 노선의 100곳 표본에서 기존 route와 거리 차이가
 100m를 넘는 후보 6곳(최대 5,094m), 시간 차이가 60초를 넘는 후보 5곳이 나왔습니다.
@@ -618,7 +624,7 @@ STAGE 2를 자동 실행한다. 3·5·10·15km를 선택하면 `includeDetour=tr
 | ------------ | ------------- | ------------------------------------------------------------------------- |
 | `progress`   | 단계 전환마다 | `{ step, radiusM? }` — `step`: `ROUTE`\|`COLLECT`\|`EXPAND`\|`PRECISE`    |
 | `base_route` | STEP 1 직후   | `{ distanceM, durationS, polyline }` — 지도·헤더를 먼저 그림              |
-| `partial`    | STEP 9 직후   | `{ candidates, baseRoutes, referencePrice, refPriceSource, expansion }` — Valhalla 측정값 기반 중간 결과. Kakao 최종 확인 전이라 `precise:false` |
+| `partial`    | STEP 9 직후   | `{ candidates, baseRoutes, referencePrice, refPriceSource, expansion }` — Top-K로 선정한 Valhalla 측정값 기반 중간 결과. Kakao 최종 확인 전이라 `precise:false` |
 | `result`     | STEP 10 완료  | `SearchResult` 전체                                                       |
 | `warning`    | 발생 시       | `Warning`                                                                 |
 | `error`      | 치명적 실패   | `{ code, message }`                                                       |
@@ -658,13 +664,13 @@ data: {"searchId":"...","baseRoute":{...},"baseRoutes":[...],"candidates":[...],
 두 값이 다른 것은 정상입니다. 로딩 UI는 상한인 `radiusM`을 숫자로 노출하지 않고 범위를 넓히는
 중이라는 사실만 알리며, 결과 배너만 실제 `finalRadiusM`을 표시합니다. [`PRODUCT.md`](PRODUCT.md) §5.3 ②·§10.3.
 
-> `partial`의 `expansion.finalRadiusM`은 STEP 8 시점 값이라 `result`와 다를 수 있습니다(STEP 10에서 `DETOUR_CAP_RATIO`·`MAX_RESULTS`로 후보가 빠지므로). **배너는 `result`를 받은 뒤 확정 렌더링하십시오.**
+> `partial`은 Top-K 선정까지 끝난 후보를 담지만 최종 `result` 이벤트 전의 중간 결과입니다. **배너는 `result`를 받은 뒤 확정 렌더링하십시오.**
 
 **클라이언트 규칙**
 
 - `partial`로 받은 후보는 전부 `detour.precise === false`입니다. Valhalla가 실제 경로를 계산했더라도 Kakao 최종 확인 전이므로 반드시 `약 N km ▸`로 표시하십시오
 - `partial.baseRoutes`는 후보가 계산된 실제 기본 경로 목록입니다. 스트림이 중단되어 결과를 합성할 때도 이 목록을 보존해 후보의 경로를 바꾸지 마십시오
-- `result` 수신 후 목록 전체를 교체합니다. 사라지는 후보가 있을 수 있으며 정상입니다
+- `result` 수신 후 목록 전체를 교체합니다. `partial`과 `result`는 같은 Top-K 후보 집합을 사용합니다
 - 스트림이 `error` 없이 끊기면 마지막 `partial`을 결과로 쓰고 "일부 계산이 완료되지 않았습니다"를 고지합니다
 - **`EventSource`를 쓰지 마십시오.** POST를 쓸 수 없는 것도 문제지만, 진짜 이유는 **자동 재연결이 곧 파이프라인 재실행이고 그것이 오피넷 예산을 조용히 잠식**하기 때문입니다. `fetch` + `ReadableStream`으로 직접 제어합니다
 
@@ -1203,7 +1209,7 @@ recommendation-service
   │      STAGE 2 후보는 모두 DETOUR로 표시
   │      STAGE 1 경로상 주유소와 중복되면 경로상 버전 하나만 보존
   │
-  ├─▶ 경로상·우회 후보 전체 모드 정렬, 우회에만 MAX_RESULTS 적용 ── STEP 9
+  ├─▶ 우회 후보를 공통 추천(균형) 기준으로 Top-K 정렬·가지치기, 우회에만 MAX_RESULTS 적용 ── STEP 9
   │
   ├─▶ domain/pricing 1차 스코어링                         ── STEP 8
   │   ═══▶ SSE: partial  (Valhalla 실측 중간 결과 — Kakao 확인 전 precise:false)
