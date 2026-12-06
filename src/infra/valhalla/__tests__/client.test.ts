@@ -129,6 +129,39 @@ describe("mapMatchValhallaRoute", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
+
+  it("분리된 경로를 받으면 같은 폴리라인을 넓은 매칭 반경으로 다시 보낸다", async () => {
+    const requests: Record<string, unknown>[] = [];
+    server.use(http.post(`${VALHALLA_BASE_URL}/trace_route`, async ({ request }) => {
+      const body = await request.json() as Record<string, unknown>;
+      requests.push(body);
+      return HttpResponse.json(requests.length === 1
+        ? { ...valhallaFixture, alternates: [valhallaFixture] }
+        : valhallaFixture);
+    }));
+
+    const route = await mapMatchValhallaRoute({
+      polyline: [ORIGIN, DESTINATION],
+      baseUrl: VALHALLA_BASE_URL,
+      timeoutMs: 1_000,
+    });
+
+    expect(route.polyline.at(-1)).toEqual(DESTINATION);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual({ ...requests[0], trace_options: { search_radius: 100 } });
+  });
+
+  it("재요청 후에도 목적지에 도달하지 않은 성공 응답은 거부한다", async () => {
+    const respond = vi.fn(() => HttpResponse.json(valhallaFixture));
+    server.use(http.post(`${VALHALLA_BASE_URL}/trace_route`, respond));
+
+    await expect(mapMatchValhallaRoute({
+      polyline: [ORIGIN, wgs84(37.01, 127.01)],
+      baseUrl: VALHALLA_BASE_URL,
+      timeoutMs: 1_000,
+    })).rejects.toThrow(/전체 경로가 아닙니다/);
+    expect(respond).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("Valhalla timeout", () => {

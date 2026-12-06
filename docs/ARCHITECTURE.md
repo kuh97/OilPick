@@ -346,6 +346,7 @@ JSON API로 한 번에 받을 수 없지만, "과거 판매가격" CSV가 전국
 
 - Kakao 기본 경로와 Valhalla 검색 경로는 모두 `BaseRoute`로 변환합니다
 - 폴리라인은 단순화하거나 일부 점만 보내지 않고 전체 점을 보냅니다. Valhalla의 breakage distance 오류를 피하기 위한 계약입니다
+- `trace_route`가 분리된 구간을 반환하거나 경로 양 끝이 입력 폴리라인 양 끝에서 각각 100m 이내에 도달하지 못하면, 기존 시간 예산 안에서 Valhalla의 최대 도로 매칭 반경(100m)으로 한 번 다시 요청합니다. 전체 경로로 검증된 결과만 캐시합니다
 - 검색 결과의 `detour.precise`는 `false`로 유지합니다. 검색 단계 수치는 Valhalla 실측을 사용하지만, 상세의 Kakao 경로 확인 전이라는 의미입니다
 - map-match 결과는 전체 경로를 Redis에 캐시합니다. 후보 경유 계산은 같은 `route` 입력에 `directions_type=none`을 사용하고 총 거리·시간만 읽습니다. 후보의 폴리라인은 복호화하거나 캐시하지 않습니다
 - 후보 측정치는 O/D·Valhalla 호스트별 `valhalla:measurements:v1` 캐시에 묶어 검색 시작 때 한 번 읽습니다. 후보별 유효기간은 유지해 다른 후보 추가 저장으로 기존 값이 갱신되지 않게 합니다. 캐시 기간과 중간 저장 단위는 PRODUCT.md §9를 따릅니다

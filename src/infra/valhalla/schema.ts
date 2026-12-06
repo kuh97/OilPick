@@ -16,6 +16,7 @@ const ValhallaLegSchema = z.object({
 });
 
 export const ValhallaResponseSchema = z.object({
+  alternates: z.array(z.unknown()).optional(),
   trip: z.object({
     status: z.number().int(),
     status_message: z.string().optional(),

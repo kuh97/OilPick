@@ -71,7 +71,7 @@ export function valhallaTraceRouteKey(
   prefix: string,
   polyline: ReadonlyArray<WGS84Point>,
 ): string {
-  return `${prefix}:valhalla:trace:${pointsHash(polyline)}`;
+  return `${prefix}:valhalla:trace:v2:${pointsHash(polyline)}`;
 }
 
 /** Valhalla 출발지·경유지·목적지 경로 캐시 키. */
