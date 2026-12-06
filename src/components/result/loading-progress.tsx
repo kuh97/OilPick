@@ -156,7 +156,12 @@ export function LoadingProgress({
   return (
     <section className={styles.container} role="status" aria-live="polite" aria-atomic="true">
       <RouteIllustration step={active} />
-      <p key={active} className={styles.statusTitle}>{STEP_LABEL[active]}</p>
+      <div key={active} className={styles.statusCopy}>
+        <p className={styles.statusTitle}>{STEP_LABEL[active]}</p>
+        {active === "EXPAND" && (
+          <p className={styles.statusSubtitle}>후보가 많아 조금 더 걸릴 수 있어요</p>
+        )}
+      </div>
       <ol className={styles.steps} aria-hidden="true">
         {STEP_ORDER.map((step, index) => {
           const isCurrent = active === step && !completed;
