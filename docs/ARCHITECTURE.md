@@ -1466,7 +1466,7 @@ Client → domain/deeplink.build(app, origin, station, destination)
 
 - **이벤트 순서 계약 테스트** — `base_route` 최초, `result` 최종, `error` 이후 무발신
 - `Accept: application/json` 요청이 **SSE의 `result`와 동일한 본문**을 반환 — 같은 `SearchResult`를 양쪽 경로에 흘려 직접 비교하는 테스트로 확인
-- `maxDuration` 설정 (`/api/search` 20초, `/api/detour` 10초)
+- `maxDuration` 설정 (`/api/search` 40초, `/api/detour` 10초)
 - route handler에 비즈니스 로직 없음 (파싱 → 서비스 → 직렬화) — 변환 로직은 `src/app/api/_lib/{schema,validate,serialize,sse}.ts`에 분리
 
 **구현 중 발견 ① — `src/lib/api/`는 이미 예약된 이름이었음.** §2 폴더 구조에 `src/lib/api/`가 Phase 9의 클라이언트 fetch 훅(`useSearchStream.ts` 등) 자리로 정의돼 있어, 이번에 만든 서버 전용 스키마·직렬화·SSE 유틸은 `src/app/api/_lib/`(Next.js가 라우팅에서 제외하는 `_` 접두사 폴더)에 두었습니다. `src/lib/api/`는 계속 Phase 9 몫으로 비워둡니다.
@@ -1571,7 +1571,7 @@ Client → domain/deeplink.build(app, origin, station, destination)
 
 | 항목                   | 주의                                                                                                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **함수 실행 시간**     | **제약이 아닙니다.** Fluid compute 기준 Hobby 플랜의 기본값·최댓값이 300초라 확장 발동 시 8~12초에 여유가 충분합니다. `maxDuration`은 **폭주 방지용 상한**으로만 설정하십시오(20초 권장) |
+| **함수 실행 시간**     | **제약이 아닙니다.** Fluid compute 기준 Hobby 플랜의 기본값·최댓값이 300초라 여유가 있습니다. 캐시 없는 대규모 후보 검색도 중간 종료되지 않도록 `/api/search`의 `maxDuration`은 40초로 두고, 별도의 검색 목표 시간은 12초로 관리합니다. |
 | **인메모리 캐시 불가** | 인스턴스가 매번 새로 뜨므로 프로세스 메모리 캐시는 무의미합니다. 반드시 Redis를 쓰십시오                                                                                                 |
 | **동시성 제한 구현**   | `p-limit` 등 프로세스 내 제한은 **인스턴스 단위로만** 동작합니다. 오피넷 전체 호출량 통제는 Redis 카운터로 하십시오                                                                      |
 | **DB 커넥션**          | TCP 풀은 인스턴스마다 새로 뜨며 Neon 커넥션을 고갈시킵니다. **런타임에서는 HTTP 드라이버를 쓰십시오**                                                                                    |

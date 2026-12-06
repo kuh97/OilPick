@@ -18,8 +18,9 @@ import {
 } from "@/app/api/_lib/serialize";
 import { createSseStream, sseEvent, SSE_HEADERS } from "@/app/api/_lib/sse";
 
-// §5.4 전체 처리 시간 상한 12초 + 여유. 폭주 방지용 상한(§10 Phase 8 완료 기준).
-export const maxDuration = 20;
+// §5.4 검색 목표는 12초지만, 캐시 없는 대규모 후보 검색이 중간 종료되지 않도록
+// 서버리스 함수 상한은 40초로 둔다. 폭주 방지용 상한(§10 Phase 8 완료 기준).
+export const maxDuration = 40;
 
 function toSearchInput(body: SearchRequest): SearchInput {
   return {
