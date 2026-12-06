@@ -975,7 +975,7 @@ routes = routeAPI(origin, destination, priority ∈ {RECOMMEND, TIME, DISTANCE})
 → 각 경로 p의 D_baseᵖ (m), T_baseᵖ (초), polyline Pᵖ
 ```
 
-실패 시 1회 재시도, 그래도 실패하면 전체 중단.
+사용할 수 없는 기본 경로는 제외하고, 남은 경로 중 우선순위가 가장 높은 경로를 대표 경로로 표시합니다. 세 경로 모두 사용할 수 없을 때만 검색을 중단합니다.
 
 **STEP 2 — STAGE 1 경로상 사전 수집**
 

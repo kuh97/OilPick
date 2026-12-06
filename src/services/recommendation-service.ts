@@ -746,10 +746,9 @@ export async function search(
   const routeCalls = BASE_PRIORITIES.length;
 
   onProgress?.({ type: "progress", step: "ROUTE" });
-  const routes = await Promise.all(
-    BASE_PRIORITIES.map(async (priority) => ({
-      priority,
-      route: await getRoute({
+  const routeResults = await Promise.allSettled(
+    BASE_PRIORITIES.map(async (priority) => {
+      const route = await getRoute({
         origin: input.origin,
         destination: input.destination,
         fuel: input.vehicle.fuel,
@@ -758,10 +757,23 @@ export async function search(
         redis,
         prefix,
         signal: deps.signal,
-      }),
-    })),
+      });
+      if (route.polyline.length < 2) {
+        throw new Error(`카카오 ${priority} 기본 경로의 폴리라인에 점이 부족합니다.`);
+      }
+      return { priority, route };
+    }),
   );
   deps.signal?.throwIfAborted();
+  const routes = routeResults.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
+  if (routes.length === 0) {
+    throw new AggregateError(
+      routeResults.flatMap((result) => result.status === "rejected" ? [result.reason] : []),
+      "카카오 기본 경로를 조회하지 못했습니다.",
+    );
+  }
   const baseRoutes = dedupeBaseRoutes(routes);
   const baseRoute = baseRoutes[0].route;
   onProgress?.({ type: "base_route", data: baseRoute });

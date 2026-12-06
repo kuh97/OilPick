@@ -136,6 +136,8 @@ describe("search — Valhalla map-match와 후보 경로", () => {
     }));
     collectStationsMock.mockResolvedValue({stations: [collected({id: "SHARED"})]});
     const result = await search(detourInput(), undefined, FAKE_DEPS);
+    expect(result.baseRoutes?.map(({ priority }) => priority)).toEqual(["RECOMMEND", "TIME", "DISTANCE"]);
+    expect(result.baseRoute).toEqual(result.baseRoutes?.[0].route);
     expect(mapMatchValhallaRouteMock).toHaveBeenCalledTimes(3);
     expect(fetchValhallaRouteSummaryMock).toHaveBeenCalledTimes(1);
     expect(result.candidates).toHaveLength(1);
@@ -637,6 +639,57 @@ describe("search — STAGE 2 실제 우회 게이트", () => {
 });
 
 describe("search — 기존 API·진행 계약", () => {
+  it("TIME 조회가 실패해도 RECOMMEND와 DISTANCE로 검색한다", async () => {
+    const distanceRoute = {
+      ...BASE_ROUTE,
+      polyline: [BASE_ROUTE.polyline[0], wgs84(37, 127.15), BASE_ROUTE.polyline[1]],
+    };
+    getRouteMock
+      .mockResolvedValueOnce(BASE_ROUTE)
+      .mockRejectedValueOnce(new Error("TIME 조회 실패"))
+      .mockResolvedValueOnce(distanceRoute);
+    collectStationsMock.mockResolvedValue({ stations: [collected()] });
+
+    const result = await search(baseInput(), undefined, FAKE_DEPS);
+
+    expect(result.baseRoute).toEqual(BASE_ROUTE);
+    expect(result.baseRoutes).toEqual([
+      { priority: "RECOMMEND", route: BASE_ROUTE },
+      { priority: "DISTANCE", route: distanceRoute },
+    ]);
+    expect(mapMatchValhallaRouteMock).toHaveBeenCalledTimes(2);
+    expect(result.candidates).toHaveLength(1);
+  });
+
+  it("RECOMMEND 폴리라인이 비어 있고 TIME이 실패하면 DISTANCE를 대표 경로로 사용한다", async () => {
+    getRouteMock
+      .mockResolvedValueOnce({ ...BASE_ROUTE, polyline: [] })
+      .mockRejectedValueOnce(new Error("TIME 조회 실패"))
+      .mockResolvedValueOnce(BASE_ROUTE);
+    collectStationsMock.mockResolvedValue({ stations: [collected()] });
+    const events: ProgressEvent[] = [];
+
+    const result = await search(baseInput(), (event) => events.push(event), FAKE_DEPS);
+
+    expect(events[1]).toEqual({ type: "base_route", data: BASE_ROUTE });
+    expect(result.baseRoute).toEqual(BASE_ROUTE);
+    expect(result.baseRoutes).toEqual([{ priority: "DISTANCE", route: BASE_ROUTE }]);
+    expect(result.candidates[0].routePriority).toBe("DISTANCE");
+  });
+
+  it("세 기본 경로 모두 실패하면 후보를 조회하지 않고 오류를 반환한다", async () => {
+    getRouteMock.mockRejectedValue(new Error("카카오 조회 실패"));
+    const events: ProgressEvent[] = [];
+
+    await expect(
+      search(baseInput(), (event) => events.push(event), FAKE_DEPS),
+    ).rejects.toThrow();
+
+    expect(getRouteMock).toHaveBeenCalledTimes(3);
+    expect(collectStationsMock).not.toHaveBeenCalled();
+    expect(events).toEqual([{ type: "progress", step: "ROUTE" }]);
+  });
+
   it("기준일자·기본 경로 우선순위·필터를 유지한다", async () => {
     collectStationsMock.mockResolvedValue({ stations: [collected({ id: "A1" })] });
 

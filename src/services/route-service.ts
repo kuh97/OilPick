@@ -71,8 +71,7 @@ export interface GetRouteOptions {
 
 /**
  * 경로 조회. 캐시 히트 시 카카오 호출 없이 반환합니다.
- * 실패는 그대로 throw합니다 — STEP1(전체 중단)과 STEP10(A8, 후보별 추정치 유지) 중
- * 무엇으로 다룰지는 호출자(recommendation-service)가 결정합니다.
+ * 실패는 호출자에게 전달합니다. 검색에서는 기본 경로별로 실패를 처리합니다.
  */
 export async function getRoute(opts: GetRouteOptions): Promise<BaseRoute> {
   opts.signal?.throwIfAborted();
