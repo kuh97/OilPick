@@ -10,8 +10,8 @@
  */
 
 import { NextResponse } from "next/server";
-import { env } from "@/infra/env";
 import { backfillDetails } from "@/services/detail-backfill-service";
+import { isCronAuthorized } from "@/services/cron-auth-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export const maxDuration = 300; // Fluid Compute Hobby 상한 (§12)
 
 export async function GET(request: Request): Promise<Response> {
   const auth = request.headers.get("authorization");
-  if (auth !== `Bearer ${env.CRON_SECRET}`) {
+  if (!isCronAuthorized(auth)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

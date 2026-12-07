@@ -12,46 +12,25 @@
  */
 
 import { NextResponse } from "next/server";
-import { findRefuelPointRowById, fromRefuelPointRow } from "@/infra/db/repositories";
-import { FUEL_TO_PRODCD } from "@/infra/opinet/mapper";
-import type { Fuel } from "@/domain/types";
 import { StationDetailQuerySchema } from "@/app/api/_lib/schema";
 import { parseSearchParams } from "@/app/api/_lib/validate";
 import type { WireStationSummary } from "@/app/api/_lib/types";
-import type { RefuelPointRow } from "@/infra/db/repositories";
-
-function csvPriceFor(row: RefuelPointRow, fuel: Fuel): number | null {
-  switch (fuel) {
-    case "GASOLINE": return row.priceGasoline;
-    case "DIESEL": return row.priceDiesel;
-    case "LPG": return row.priceLpg;
-  }
-}
+import { getStationDetail } from "@/services/station-detail-service";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const parsed = parseSearchParams(new URL(request.url), StationDetailQuerySchema);
   if (!parsed.ok) return parsed.response;
   const { fuel } = parsed.data;
   const { id } = await params;
-  const row = await findRefuelPointRowById(id);
-  if (!row) {
+  const detail = await getStationDetail(id, fuel);
+  if (!detail) {
     return NextResponse.json(
       { code: "NOT_FOUND", message: "주유소를 찾을 수 없습니다." },
       { status: 404 },
     );
   }
 
-  const station = fromRefuelPointRow(row);
-
-  const csvPrice = csvPriceFor(row, fuel);
-  let price = csvPrice;
-  let priceUpdatedAt = csvPrice != null && row.pricedOn
-    ? `${row.pricedOn}T00:00:00.000Z`
-    : null;
-  if (price == null && row.lastPrice != null && row.lastPriceProd === FUEL_TO_PRODCD[fuel]) {
-    price = row.lastPrice;
-    priceUpdatedAt = row.priceTradedAt ? row.priceTradedAt.toISOString() : null;
-  }
+  const { station, price, priceUpdatedAt } = detail;
 
   const summary: WireStationSummary = {
     id: station.id,

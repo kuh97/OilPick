@@ -55,6 +55,35 @@ export async function loadPriceCsvs(dateYyyymmdd?: string): Promise<PriceImportI
   return { oilCsv: csvs.oil, lpgCsv: csvs.lpg };
 }
 
+export type PriceImportRunResult =
+  | PriceImportResult
+  | { status: "DOWNLOAD_FAILED"; detail: string; pricedOn: null };
+
+/** Blob 읽기 실패까지 포함한 Cron용 임포트 실행 경계입니다. */
+export async function runPriceImport(dateYyyymmdd?: string): Promise<PriceImportRunResult> {
+  const startedAt = Date.now();
+  const mark = (step: string) => {
+    console.info(`[price-import] ${step} +${Date.now() - startedAt}ms`);
+  };
+
+  mark("start");
+  let csvs: PriceImportInput;
+  try {
+    csvs = await loadPriceCsvs(dateYyyymmdd);
+    mark(`blob-read source=${dateYyyymmdd ? `archive:${dateYyyymmdd}` : "latest"} oil=${csvs.oilCsv.byteLength} lpg=${csvs.lpgCsv.byteLength}`);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    mark(`blob-read-failed ${detail}`);
+    await writeCsvImportLog({ pricedOn: null, status: "DOWNLOAD_FAILED", detail });
+    return { status: "DOWNLOAD_FAILED", detail, pricedOn: null };
+  }
+
+  mark("import-start");
+  const result = await importPrices(csvs);
+  mark(`import-end status=${result.status}`);
+  return result;
+}
+
 export interface PriceImportDeps {
   db?: Db;
   redis?: RedisLike;

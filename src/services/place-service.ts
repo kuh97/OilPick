@@ -2,7 +2,7 @@
  * 장소 검색 — F1 자동완성. ARCHITECTURE.md §8 캐시 전략 (24시간 TTL).
  */
 
-import { fetchPlaces } from "@/infra/kakao/local";
+import { fetchAddress, fetchPlaces } from "@/infra/kakao/local";
 import { getRedis } from "@/infra/cache/redis";
 import { placeKey } from "@/infra/cache/keys";
 import { env } from "@/infra/env";
@@ -60,4 +60,9 @@ export async function searchPlaces(opts: SearchPlacesOptions): Promise<PlaceResu
   const places = await fetchPlaces({ query: opts.query, size: opts.size });
   await redis.set(key, serialize(places), { ex: PLACE_TTL_SECONDS });
   return places;
+}
+
+/** 좌표를 카카오 주소 결과로 변환합니다. */
+export async function reverseGeocodePlace(point: PlaceResult["location"]): Promise<PlaceResult> {
+  return fetchAddress({ point });
 }

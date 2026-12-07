@@ -3,8 +3,8 @@
  */
 
 import { NextResponse } from "next/server";
-import { fetchAddress } from "@/infra/kakao/local";
 import { wgs84 } from "@/domain/types";
+import { reverseGeocodePlace } from "@/services/place-service";
 import { ReverseGeocodeQuerySchema } from "@/app/api/_lib/schema";
 import { parseSearchParams } from "@/app/api/_lib/validate";
 
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   if (!parsed.ok) return parsed.response;
 
   try {
-    const place = await fetchAddress({ point: wgs84(parsed.data.lat, parsed.data.lng) });
+    const place = await reverseGeocodePlace(wgs84(parsed.data.lat, parsed.data.lng));
     return NextResponse.json({ name: place.name, address: place.address });
   } catch {
     return NextResponse.json(

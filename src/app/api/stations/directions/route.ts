@@ -8,9 +8,9 @@ import { NextResponse } from "next/server";
 import { StationRouteRequestSchema } from "@/app/api/_lib/schema";
 import { serializeBaseRoute } from "@/app/api/_lib/serialize";
 import { parseJsonBody } from "@/app/api/_lib/validate";
-import { findRefuelPointsByIds } from "@/infra/db/repositories";
 import { wgs84 } from "@/domain/types";
-import { getRoute } from "@/services/route-service";
+import { getStationRoute } from "@/services/station-route-service";
+import { StationNotFoundError } from "@/services/station-service";
 
 export const maxDuration = 10;
 
@@ -19,21 +19,19 @@ export async function POST(request: Request) {
   if (!parsed.ok) return parsed.response;
   const body = parsed.data;
 
-  const [station] = await findRefuelPointsByIds([body.stationId]);
-  if (!station) {
-    return NextResponse.json(
-      { code: "NOT_FOUND", message: "주유소를 찾을 수 없습니다." },
-      { status: 404 },
-    );
-  }
-
   try {
-    const route = await getRoute({
+    const route = await getStationRoute({
+      stationId: body.stationId,
       origin: wgs84(body.origin.lat, body.origin.lng),
-      destination: station.location,
     });
     return NextResponse.json(serializeBaseRoute(route));
-  } catch {
+  } catch (error) {
+    if (error instanceof StationNotFoundError) {
+      return NextResponse.json(
+        { code: "NOT_FOUND", message: "주유소를 찾을 수 없습니다." },
+        { status: 404 },
+      );
+    }
     return NextResponse.json(
       { code: "ROUTE_FETCH_FAILED", message: "주유소까지의 경로를 계산하지 못했습니다." },
       { status: 502 },

@@ -5,7 +5,7 @@
  * 더 이상 필요하지 않습니다 (마스터가 이미 전국 실가격을 들고 있음).
  */
 
-import { findRefuelPointsInBbox } from "@/infra/db/repositories";
+import { findRefuelPointsByIds, findRefuelPointsInBbox } from "@/infra/db/repositories";
 import { projectedToWgs84 } from "@/domain/geo";
 import { projected } from "@/domain/types";
 import type { RefuelPoint, Fuel, Facility, BrandCode, ProjectedPoint } from "@/domain/types";
@@ -39,6 +39,19 @@ export interface CollectStationsOptions {
   now?: Date;
   db?: Db;
   findRefuelPointsInBbox?: typeof findRefuelPointsInBbox;
+}
+
+export class StationNotFoundError extends Error {
+  constructor(stationId: string) {
+    super(`주유소를 찾을 수 없습니다: ${stationId}`);
+    this.name = "StationNotFoundError";
+  }
+}
+
+/** UNI_ID로 단일 주유소를 조회합니다. API 라우트가 DB 어댑터를 직접 참조하지 않도록 합니다. */
+export async function findStationById(id: string, db?: Db): Promise<RefuelPoint | undefined> {
+  const [station] = await findRefuelPointsByIds([id], db);
+  return station;
 }
 
 function matchesFilters(station: RefuelPoint, filters: CollectStationsFilters): boolean {
