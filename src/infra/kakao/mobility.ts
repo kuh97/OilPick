@@ -7,7 +7,10 @@
  */
 
 import { env } from "@/infra/env";
-import { KakaoDirectionsResponseSchema } from "./schema";
+import {
+  KakaoDirectionsResponseSchema,
+  KakaoDirectionsErrorResponseSchema,
+} from "./schema";
 import { mapDirectionsRoute } from "./mapper";
 import { fetchWithRetry } from "./http";
 import type {
@@ -18,6 +21,27 @@ import type {
 } from "@/domain/types";
 
 const TIMEOUT_MS = 5_000;
+
+export type KakaoEndpoint = "origin" | "destination" | "waypoint";
+
+/** Kakao가 도로 endpoint를 찾지 못했음을 호출자가 구분할 수 있게 한다. */
+export class KakaoDirectionsError extends Error {
+  readonly resultCode: number;
+  readonly endpoint?: KakaoEndpoint;
+
+  constructor(resultCode: number, message: string) {
+    super(`카카오 길찾기 실패 (result_code=${resultCode}): ${message}`);
+    this.name = "KakaoDirectionsError";
+    this.resultCode = resultCode;
+    this.endpoint = resultCode === 102
+      ? "origin"
+      : resultCode === 103
+        ? "destination"
+        : resultCode === 101
+          ? "waypoint"
+          : undefined;
+  }
+}
 
 export interface FetchDirectionsOptions {
   origin: WGS84Point;
@@ -69,15 +93,20 @@ export async function fetchDirections(
   const json = await res.json();
   const parsed = KakaoDirectionsResponseSchema.safeParse(json);
   if (!parsed.success) {
+    const errorResponse = KakaoDirectionsErrorResponseSchema.safeParse(json);
+    if (errorResponse.success) {
+      const route = errorResponse.data.routes[0];
+      if (route) throw new KakaoDirectionsError(route.result_code, route.result_msg);
+    }
     throw new Error(`카카오 길찾기 응답 파싱 실패: ${parsed.error.message}`);
   }
 
   const route = parsed.data.routes[0];
-  if (!route || route.result_code !== 0) {
-    throw new Error(
-      `카카오 길찾기 실패 (result_code=${route?.result_code}): ${route?.result_msg ?? "경로 없음"}`,
-    );
+  if (!route) {
+    throw new Error("카카오 길찾기 응답에 경로가 없습니다.");
   }
-
+  if (route.result_code !== 0) {
+    throw new KakaoDirectionsError(route.result_code, route.result_msg);
+  }
   return mapDirectionsRoute(route);
 }

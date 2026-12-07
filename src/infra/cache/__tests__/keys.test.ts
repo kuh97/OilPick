@@ -104,4 +104,11 @@ describe("Valhalla cache keys", () => {
       valhallaTraceRouteKey("dev", [origin, destination]),
     );
   });
+
+  it("같은 카카오 형상이어도 보정 endpoint가 다르면 map-match 키를 분리한다", () => {
+    const correctedOrigin = wgs84(37.4201, 127.1201);
+    expect(valhallaTraceRouteKey("dev", [origin, destination])).not.toBe(
+      valhallaTraceRouteKey("dev", [origin, destination], false, correctedOrigin, destination),
+    );
+  });
 });

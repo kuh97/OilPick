@@ -45,7 +45,11 @@ import {
   VALHALLA_MEASUREMENT_BATCH_SIZE,
 } from "@/domain/params";
 import { valhallaTraceRouteKey } from "@/infra/cache/keys";
-import { mapMatchValhallaRoute } from "@/infra/valhalla/client";
+import {
+  mapMatchValhallaRoute,
+  resolveValhallaEndpoints,
+} from "@/infra/valhalla/client";
+import { KakaoDirectionsError } from "@/infra/kakao/mobility";
 import type {
   SearchInput,
   SearchResult,
@@ -59,6 +63,7 @@ import type {
   RefPriceSource,
   RoutePriority,
   RouteVariant,
+  WGS84Point,
 } from "@/domain/types";
 import { wgs84 } from "@/domain/types";
 import type { RedisLike } from "./route-service";
@@ -431,6 +436,148 @@ interface BaselineResult {
   route: BaseRoute | null;
 }
 
+interface BaseRouteFetchResult {
+  routes: RouteVariant[];
+  failures: unknown[];
+  endpointErrors: Set<"origin" | "destination">;
+  routeCalls: number;
+  routingOrigin: WGS84Point;
+  routingDestination: WGS84Point;
+}
+
+async function fetchBaseRoutes(
+  input: SearchInput,
+  options: {
+    origin: WGS84Point;
+    destination: WGS84Point;
+    redis: RedisLike;
+    prefix: string;
+    valhallaBaseUrl?: string;
+    valhallaTimeoutMs: number;
+    signal?: AbortSignal;
+  },
+): Promise<BaseRouteFetchResult> {
+  const request = async (
+    origin: WGS84Point,
+    destination: WGS84Point,
+  ): Promise<{
+    routes: RouteVariant[];
+    failures: unknown[];
+    endpointErrors: Set<"origin" | "destination">;
+    routeCalls: number;
+  }> => {
+    const results = await Promise.allSettled(
+      BASE_PRIORITIES.map(async (priority) => {
+        const route = await getRoute({
+          origin,
+          destination,
+          fuel: input.vehicle.fuel,
+          avoidHighway: input.avoidHighway,
+          priority,
+          redis: options.redis,
+          prefix: options.prefix,
+          signal: options.signal,
+        });
+        if (route.polyline.length < 2) {
+          throw new Error(`카카오 ${priority} 기본 경로의 폴리라인에 점이 부족합니다.`);
+        }
+        return { priority, route };
+      }),
+    );
+    const endpointErrors = new Set<"origin" | "destination">();
+    const failures = results.flatMap((result) => {
+      if (result.status === "fulfilled") return [];
+      const reason = result.reason;
+      if (reason instanceof KakaoDirectionsError &&
+          (reason.endpoint === "origin" || reason.endpoint === "destination")) {
+        endpointErrors.add(reason.endpoint);
+      }
+      return [reason];
+    });
+    return {
+      routes: results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      ),
+      failures,
+      endpointErrors,
+      routeCalls: BASE_PRIORITIES.length,
+    };
+  };
+
+  const initial = await request(options.origin, options.destination);
+  let routeCalls = initial.routeCalls;
+  options.signal?.throwIfAborted();
+  if (initial.endpointErrors.size === 0) {
+    return {
+      ...initial,
+      routeCalls,
+      routingOrigin: options.origin,
+      routingDestination: options.destination,
+    };
+  }
+
+  // 카카오가 endpoint 도로를 찾지 못한 경우에만 Valhalla를 1회 호출한다.
+  // Valhalla의 전체 경로는 사용하지 않고, 도로에 붙은 endpoint만 재사용한다.
+  let resolved: Awaited<ReturnType<typeof resolveValhallaEndpoints>>;
+  try {
+    resolved = await resolveValhallaEndpoints({
+      origin: input.origin,
+      destination: input.destination,
+      baseUrl: options.valhallaBaseUrl,
+      avoidHighway: input.avoidHighway,
+      timeoutMs: options.valhallaTimeoutMs,
+      signal: options.signal,
+    });
+  } catch {
+    return {
+      ...initial,
+      routeCalls,
+      routingOrigin: options.origin,
+      routingDestination: options.destination,
+    };
+  }
+
+  let routingOrigin = initial.endpointErrors.has("origin")
+    ? resolved.origin
+    : options.origin;
+  let routingDestination = initial.endpointErrors.has("destination")
+    ? resolved.destination
+    : options.destination;
+  let corrected = await request(routingOrigin, routingDestination);
+  routeCalls += corrected.routeCalls;
+  // Kakao는 두 endpoint가 모두 도로 밖이면 먼저 출발지(102)만 반환할 수 있다.
+  // 첫 재시도에서 새로 드러난 반대쪽 endpoint도 같은 Valhalla 1회 결과로 보정한다.
+  const secondaryEndpointErrors = corrected.endpointErrors;
+  let secondRetryOrigin = routingOrigin;
+  let secondRetryDestination = routingDestination;
+  let needsSecondRetry = false;
+  if (secondaryEndpointErrors.has("origin") && !initial.endpointErrors.has("origin")) {
+    secondRetryOrigin = resolved.origin;
+    needsSecondRetry = true;
+  }
+  if (secondaryEndpointErrors.has("destination") && !initial.endpointErrors.has("destination")) {
+    secondRetryDestination = resolved.destination;
+    needsSecondRetry = true;
+  }
+  if (needsSecondRetry) {
+    corrected = await request(secondRetryOrigin, secondRetryDestination);
+    routeCalls += corrected.routeCalls;
+    routingOrigin = secondRetryOrigin;
+    routingDestination = secondRetryDestination;
+  }
+  if (corrected.routes.length === 0) {
+    return {
+      ...initial,
+      routeCalls,
+      // 재시도 결과가 비어도 초기 성공 경로를 버리지 않는다.
+      // endpoint 오류가 확인된 쪽은 Valhalla 보정 좌표를 계속 사용한다.
+      routingOrigin,
+      routingDestination,
+    };
+  }
+  return { ...corrected, routeCalls, routingOrigin, routingDestination };
+}
+
 async function mapMatchBaseRoutes(
   routes: readonly RouteVariant[],
   options: {
@@ -440,17 +587,27 @@ async function mapMatchBaseRoutes(
     avoidHighway: boolean;
     timeoutMs: number;
     concurrency: number;
+    routingOrigin: WGS84Point;
+    routingDestination: WGS84Point;
     signal?: AbortSignal;
   },
 ): Promise<BaselineResult[]> {
   return mapWithConcurrency(routes, options.concurrency, async (variant) => {
-    const key = valhallaTraceRouteKey(options.prefix, variant.route.polyline, options.avoidHighway);
+    const key = valhallaTraceRouteKey(
+      options.prefix,
+      variant.route.polyline,
+      options.avoidHighway,
+      options.routingOrigin,
+      options.routingDestination,
+    );
     const cached = await getCachedValhallaRoute(options.redis, key);
     if (cached) return { key: routeFingerprint(variant.route), route: cached };
 
     try {
       const route = await mapMatchValhallaRoute({
         polyline: variant.route.polyline,
+        routingOrigin: options.routingOrigin,
+        routingDestination: options.routingDestination,
         baseUrl: options.baseUrl,
         avoidHighway: options.avoidHighway,
         timeoutMs: options.timeoutMs,
@@ -745,34 +902,24 @@ export async function search(
   const now = deps.now ?? new Date();
   const startedAt = now.getTime();
   const warnings: Warning[] = [];
-  const routeCalls = BASE_PRIORITIES.length;
+  const valhallaTimeoutMs = deps.valhallaTimeoutMs ?? VALHALLA_TIMEOUT_MS;
 
   onProgress?.({ type: "progress", step: "ROUTE" });
-  const routeResults = await Promise.allSettled(
-    BASE_PRIORITIES.map(async (priority) => {
-      const route = await getRoute({
-        origin: input.origin,
-        destination: input.destination,
-        fuel: input.vehicle.fuel,
-        avoidHighway: input.avoidHighway,
-        priority,
-        redis,
-        prefix,
-        signal: deps.signal,
-      });
-      if (route.polyline.length < 2) {
-        throw new Error(`카카오 ${priority} 기본 경로의 폴리라인에 점이 부족합니다.`);
-      }
-      return { priority, route };
-    }),
-  );
+  const baseRouteFetch = await fetchBaseRoutes(input, {
+    origin: input.origin,
+    destination: input.destination,
+    redis,
+    prefix,
+    valhallaBaseUrl: deps.valhallaBaseUrl,
+    valhallaTimeoutMs,
+    signal: deps.signal,
+  });
   deps.signal?.throwIfAborted();
-  const routes = routeResults.flatMap((result) =>
-    result.status === "fulfilled" ? [result.value] : [],
-  );
+  const routeCalls = baseRouteFetch.routeCalls;
+  const routes = baseRouteFetch.routes;
   if (routes.length === 0) {
     throw new AggregateError(
-      routeResults.flatMap((result) => result.status === "rejected" ? [result.reason] : []),
+      baseRouteFetch.failures,
       "카카오 기본 경로를 조회하지 못했습니다.",
     );
   }
@@ -795,7 +942,6 @@ export async function search(
     selfOnly: input.filters.selfOnly,
   };
   onProgress?.({ type: "progress", step: "COLLECT" });
-  const valhallaTimeoutMs = deps.valhallaTimeoutMs ?? VALHALLA_TIMEOUT_MS;
   const valhallaConcurrency =
     deps.valhallaConcurrency ?? VALHALLA_ROUTE_CONCURRENCY;
   // 서로 독립적인 DB 조회·기본 경로 보정·캐시 읽기는 병렬로 실행한다.
@@ -819,7 +965,10 @@ export async function search(
       });
     }),
     createRouteMeasurements({
-      redis, prefix, origin: input.origin, destination: input.destination,
+      redis,
+      prefix,
+      origin: baseRouteFetch.routingOrigin,
+      destination: baseRouteFetch.routingDestination,
       avoidHighway: input.avoidHighway,
       baseUrl: deps.valhallaBaseUrl ?? env.VALHALLA_BASE_URL,
       timeoutMs: valhallaTimeoutMs, signal: deps.signal,
@@ -828,6 +977,8 @@ export async function search(
       redis, prefix, baseUrl: deps.valhallaBaseUrl,
       avoidHighway: input.avoidHighway,
       timeoutMs: valhallaTimeoutMs, concurrency: valhallaConcurrency, signal: deps.signal,
+      routingOrigin: baseRouteFetch.routingOrigin,
+      routingDestination: baseRouteFetch.routingDestination,
     }),
   ]);
   deps.signal?.throwIfAborted();

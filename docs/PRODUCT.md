@@ -1210,6 +1210,8 @@ Score_balanced(s) = TotalCost(s) + (ΔT(s)/60) × V_TIME     [원]
 | `VALHALLA_CACHE_TTL_S`          | 3,600       | s     | Valhalla map-match·경유 경로 캐시 기간                               | 도로망 데이터 갱신 주기와 검색 재사용률                                                               |
 | `VALHALLA_REPAIR_WINDOW_POINTS` | 1·2·4·8·16  | 개    | 분리된 map-match 앞·뒤에서 넓혀 보는 카카오 폴리라인 문맥 점 수       | 복구 성공률·Valhalla 호출 시간 실측 후 조정                                                           |
 | `VALHALLA_TRACE_MAX_SEARCH_RADIUS_M` | 100     | m     | trace_route 재시도·복구 앵커 검증에 쓰는 최대 매칭 반경               | Valhalla 도로망·좌표 품질 실측 후 조정                                                               |
+| `VALHALLA_TRACE_MAX_CHUNK_DISTANCE_M` | 180,000 | m | trace_route 200km 제한을 피하는 장거리 폴리라인 분할 길이 | 장거리 map-match 성공률·호출 시간 실측 후 조정 |
+| `VALHALLA_CHUNK_JOIN_TOLERANCE_M` | 1 | m | 분할 map-match 결과를 겹쳐 붙일 때 중복 endpoint로 보는 거리 | 연결부 중복·간극 실측 후 조정 |
 | `VALHALLA_MEASUREMENT_BATCH_SIZE` | 64 | 개 | 후보 측정치 중간 캐시 저장 단위 | 후보 수를 제한하지 않으며 기존 동시성으로 전부 측정 |
 | `V_TIME`                        | 200         | 원/분 | 균형 모드 시간 가치                                                  |                                                                                                       |
 | `OUTLIER_SIGMA`                 | 3           | σ     | 이상 가격 제외 기준                                                  |                                                                                                       |

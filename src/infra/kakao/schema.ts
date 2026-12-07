@@ -50,9 +50,19 @@ export const KakaoRouteSchema = z.object({
   sections: z.array(KakaoSectionSchema),
 });
 
+export const KakaoRouteErrorSchema = z.object({
+  result_code: z.number().int().refine((code) => code !== 0),
+  result_msg: z.string(),
+});
+
 export const KakaoDirectionsResponseSchema = z.object({
   trans_id: z.string(),
   routes: z.array(KakaoRouteSchema),
+});
+
+export const KakaoDirectionsErrorResponseSchema = z.object({
+  trans_id: z.string(),
+  routes: z.array(KakaoRouteErrorSchema),
 });
 
 // ─── 로컬 키워드 검색 ─────────────────────────────────────────────────────────

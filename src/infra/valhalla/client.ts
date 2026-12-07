@@ -10,10 +10,12 @@ import {
   wgs84ToProjected,
 } from "@/domain/geo";
 import {
+  VALHALLA_CHUNK_JOIN_TOLERANCE_M,
   DETOUR_CAP_RATIO,
   DETOUR_TIME_CAP_RATIO,
   VALHALLA_REPAIR_ANCHOR_TOLERANCE_M,
   VALHALLA_REPAIR_WINDOW_POINTS,
+  VALHALLA_TRACE_MAX_CHUNK_DISTANCE_M,
   VALHALLA_TRACE_MAX_SEARCH_RADIUS_M,
 } from "@/domain/params";
 import type { BaseRoute, WGS84Point } from "@/domain/types";
@@ -35,6 +37,9 @@ export interface ValhallaRouteOptions {
 
 export interface ValhallaTraceRouteOptions {
   polyline: ReadonlyArray<WGS84Point>;
+  /** Kakao 폴리라인 형상은 유지하고 Valhalla 내부 endpoint만 교체한다. */
+  routingOrigin?: WGS84Point;
+  routingDestination?: WGS84Point;
   avoidHighway?: boolean;
   baseUrl?: string;
   timeoutMs: number;
@@ -77,6 +82,97 @@ function parseResponse(raw: unknown) {
   return parsed.data;
 }
 
+function isTraceDistanceLimitError(error: unknown): boolean {
+  return error instanceof Error && /Path distance exceeds the max distance limit/i.test(error.message);
+}
+
+function routingPolyline(
+  polyline: ReadonlyArray<WGS84Point>,
+  origin: WGS84Point,
+  destination: WGS84Point,
+): WGS84Point[] {
+  return polyline.map((point, index) =>
+    index === 0
+      ? origin
+      : index === polyline.length - 1
+        ? destination
+        : point,
+  );
+}
+
+function splitTracePolyline(polyline: ReadonlyArray<WGS84Point>): WGS84Point[][] {
+  const chunks: WGS84Point[][] = [];
+  let start = 0;
+  let lengthM = 0;
+  for (let index = 1; index < polyline.length; index++) {
+    const segmentM = distanceM(
+      wgs84ToProjected(polyline[index - 1]),
+      wgs84ToProjected(polyline[index]),
+    );
+    if (index > start + 1 && lengthM + segmentM > VALHALLA_TRACE_MAX_CHUNK_DISTANCE_M) {
+      chunks.push(polyline.slice(start, index));
+      start = index - 1;
+      lengthM = segmentM;
+    } else {
+      lengthM += segmentM;
+    }
+  }
+  chunks.push(polyline.slice(start));
+  return chunks;
+}
+
+async function mapMatchLongPolyline(
+  options: ValhallaTraceRouteOptions,
+  origin: WGS84Point,
+  destination: WGS84Point,
+  deadline: number,
+): Promise<BaseRoute> {
+  const chunks = splitTracePolyline(routingPolyline(options.polyline, origin, destination));
+  if (chunks.length === 1) {
+    const remainingMs = deadline - performance.now();
+    if (remainingMs <= 0) {
+      throw new Error("Valhalla map-match 결과가 시간 예산을 초과했습니다.");
+    }
+    // 점 두 개 사이의 단일 선분 자체가 180km를 넘으면 더 쪼갤
+    // 도로 문맥점이 없으므로 무한 재귀 대신 연결된 O/D route를 사용한다.
+    return fetchValhallaRoute({
+      origin,
+      destination,
+      avoidHighway: options.avoidHighway,
+      baseUrl: options.baseUrl,
+      timeoutMs: remainingMs,
+      signal: options.signal,
+    });
+  }
+  const routes: BaseRoute[] = [];
+  for (const [index, chunk] of chunks.entries()) {
+    const remainingMs = deadline - performance.now();
+    if (remainingMs <= 0) {
+      throw new Error("Valhalla map-match 결과가 시간 예산을 초과했습니다.");
+    }
+    routes.push(await mapMatchValhallaRoute({
+      polyline: chunk,
+      ...(index === 0 ? { routingOrigin: origin } : {}),
+      ...(index === chunks.length - 1 ? { routingDestination: destination } : {}),
+      avoidHighway: options.avoidHighway,
+      baseUrl: options.baseUrl,
+      timeoutMs: remainingMs,
+      signal: options.signal,
+    }));
+  }
+
+  return {
+    distanceM: routes.reduce((total, route) => total + route.distanceM, 0),
+    durationS: routes.reduce((total, route) => total + route.durationS, 0),
+    polyline: routes.reduce<WGS84Point[]>((points, route) => {
+      const first = route.polyline[0];
+      const overlap = points.length > 0 && first &&
+        distanceM(wgs84ToProjected(points.at(-1)!), wgs84ToProjected(first)) <= VALHALLA_CHUNK_JOIN_TOLERANCE_M;
+      return points.concat(overlap ? route.polyline.slice(1) : route.polyline);
+    }, []),
+  };
+}
+
 export async function fetchValhallaRoute(
   options: ValhallaRouteOptions,
 ): Promise<BaseRoute> {
@@ -88,6 +184,22 @@ export async function fetchValhallaRoute(
     options.signal,
   );
   return mapValhallaResponse(parseResponse(raw));
+}
+
+/**
+ * 원본 좌표를 Valhalla 도로망에 상관시켜 endpoint만 반환한다.
+ * 반환된 전체 경로는 최종 경로로 사용하지 않는다.
+ */
+export async function resolveValhallaEndpoints(
+  options: ValhallaRouteOptions,
+): Promise<{ origin: WGS84Point; destination: WGS84Point }> {
+  const route = await fetchValhallaRoute(options);
+  const origin = route.polyline[0];
+  const destination = route.polyline.at(-1);
+  if (!origin || !destination) {
+    throw new Error("Valhalla endpoint 보정 결과에 출발지·도착지가 없습니다.");
+  }
+  return { origin, destination };
 }
 
 /** 같은 route 탐색에서 거리·시간만 읽고 폴리라인 복호화와 길안내 생성을 생략한다. */
@@ -120,33 +232,50 @@ export async function mapMatchValhallaRoute(
     throw new Error("Valhalla map-match에는 두 개 이상의 폴리라인 점이 필요합니다.");
   }
 
+  const routingOrigin = options.routingOrigin ?? options.polyline[0];
+  const routingDestination = options.routingDestination ?? options.polyline.at(-1);
+  if (!routingOrigin || !routingDestination) {
+    throw new Error("Valhalla map-match endpoint가 없습니다.");
+  }
   const shape = options.polyline.map((point, index) =>
     location(
-      point,
+      index === 0
+        ? routingOrigin
+        : index === options.polyline.length - 1
+          ? routingDestination
+          : point,
       index === 0 || index === options.polyline.length - 1 ? "break" : "via",
     ),
   );
   const baseUrl = options.baseUrl ?? env.VALHALLA_BASE_URL;
   const maxSearchRadiusM = VALHALLA_TRACE_MAX_SEARCH_RADIUS_M;
-  const origin = wgs84ToProjected(options.polyline[0]);
-  const destination = wgs84ToProjected(options.polyline[options.polyline.length - 1]);
+  const origin = wgs84ToProjected(routingOrigin);
+  const destination = wgs84ToProjected(routingDestination);
   const deadline = performance.now() + options.timeoutMs;
   let splitResponse: ReturnType<typeof parseResponse> | undefined;
   for (const searchRadiusM of [undefined, maxSearchRadiusM]) {
     const remainingMs = deadline - performance.now();
     if (remainingMs <= 0) break;
-    const response = parseResponse(await postValhallaJson(
-      endpoint(baseUrl, "trace_route"),
-      {
-        shape,
-        ...autoCosting(options.avoidHighway),
-        shape_match: "map_snap",
-        directions_options: { units: "kilometers" },
-        ...(searchRadiusM == null ? {} : { trace_options: { search_radius: searchRadiusM } }),
-      },
-      remainingMs,
-      options.signal,
-    ));
+    let response: ReturnType<typeof parseResponse>;
+    try {
+      response = parseResponse(await postValhallaJson(
+        endpoint(baseUrl, "trace_route"),
+        {
+          shape,
+          ...autoCosting(options.avoidHighway),
+          shape_match: "map_snap",
+          directions_options: { units: "kilometers" },
+          ...(searchRadiusM == null ? {} : { trace_options: { search_radius: searchRadiusM } }),
+        },
+        remainingMs,
+        options.signal,
+      ));
+    } catch (error) {
+      if (isTraceDistanceLimitError(error)) {
+        return mapMatchLongPolyline(options, routingOrigin, routingDestination, deadline);
+      }
+      throw error;
+    }
     const route = mapValhallaResponse(response);
     const start = wgs84ToProjected(route.polyline[0]);
     const end = wgs84ToProjected(route.polyline[route.polyline.length - 1]);
@@ -170,8 +299,8 @@ export async function mapMatchValhallaRoute(
   let baseline: BaseRoute;
   try {
     baseline = await fetchValhallaRoute({
-      origin: options.polyline[0],
-      destination: options.polyline.at(-1)!,
+      origin: routingOrigin,
+      destination: routingDestination,
       avoidHighway: options.avoidHighway,
       baseUrl: options.baseUrl,
       timeoutMs: remainingMs,
@@ -180,7 +309,7 @@ export async function mapMatchValhallaRoute(
   } catch {
     throw new Error("Valhalla map-match 결과가 출발지와 목적지를 잇는 전체 경로가 아닙니다.");
   }
-  if (!isRouteEndpointValid(baseline, options.polyline[0], options.polyline.at(-1)!)) {
+  if (!isRouteEndpointValid(baseline, routingOrigin, routingDestination)) {
     throw new Error("Valhalla map-match 결과가 출발지와 목적지를 잇는 전체 경로가 아닙니다.");
   }
 
@@ -217,10 +346,10 @@ export async function mapMatchValhallaRoute(
       primaryEnd,
       alternateStart,
       options.polyline[alternateIndex + window],
-    ], options.polyline[0], options.polyline.at(-1)!);
+    ], routingOrigin, routingDestination);
     const route = await fetchValhallaRoute({
-      origin: options.polyline[0],
-      destination: options.polyline.at(-1)!,
+      origin: routingOrigin,
+      destination: routingDestination,
       throughPoints,
       avoidHighway: options.avoidHighway,
       baseUrl: options.baseUrl,
@@ -229,8 +358,8 @@ export async function mapMatchValhallaRoute(
     });
     if (!isRepairCandidateValid(
       route,
-      options.polyline[0],
-      options.polyline.at(-1)!,
+      routingOrigin,
+      routingDestination,
       primaryEnd,
       alternateStart,
       maxDistanceM,

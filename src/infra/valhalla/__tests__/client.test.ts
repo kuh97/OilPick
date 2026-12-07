@@ -3,12 +3,39 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../../tests/msw/server";
 import valhallaFixture from "../../../../tests/fixtures/valhalla-route.json";
 import { wgs84 } from "@/domain/types";
-import { fetchValhallaRoute, fetchValhallaRouteSummary, mapMatchValhallaRoute } from "../client";
+import {
+  fetchValhallaRoute,
+  fetchValhallaRouteSummary,
+  mapMatchValhallaRoute,
+  resolveValhallaEndpoints,
+} from "../client";
 import { decodePolyline6 } from "../mapper";
 
 const VALHALLA_BASE_URL = "http://127.0.0.1:8002";
 const ORIGIN = wgs84(37, 127);
 const DESTINATION = wgs84(37.001, 127.0005);
+
+function encodePolyline6(points: ReadonlyArray<{ lat: number; lng: number }>): string {
+  let previousLat = 0;
+  let previousLng = 0;
+  let encoded = "";
+  for (const point of points) {
+    const values = [Math.round(point.lat * 1_000_000), Math.round(point.lng * 1_000_000)];
+    for (const [index, value] of values.entries()) {
+      const previous = index === 0 ? previousLat : previousLng;
+      const delta = value - previous;
+      if (index === 0) previousLat = value;
+      else previousLng = value;
+      let shifted = delta < 0 ? ~(delta << 1) : delta << 1;
+      while (shifted >= 0x20) {
+        encoded += String.fromCharCode((0x20 | (shifted & 0x1f)) + 63);
+        shifted >>= 5;
+      }
+      encoded += String.fromCharCode(shifted + 63);
+    }
+  }
+  return encoded;
+}
 
 vi.stubEnv("VALHALLA_API_KEY", "test-valhalla-key");
 
@@ -119,6 +146,19 @@ describe("fetchValhallaRouteSummary", () => {
   });
 });
 
+describe("resolveValhallaEndpoints", () => {
+  it("전체 route는 사용하지 않고 도로에 붙은 양 끝점을 반환한다", async () => {
+    server.use(http.post(`${VALHALLA_BASE_URL}/route`, () => HttpResponse.json(valhallaFixture)));
+
+    await expect(resolveValhallaEndpoints({
+      origin: ORIGIN,
+      destination: DESTINATION,
+      baseUrl: VALHALLA_BASE_URL,
+      timeoutMs: 1_000,
+    })).resolves.toEqual({ origin: ORIGIN, destination: DESTINATION });
+  });
+});
+
 describe("mapMatchValhallaRoute", () => {
   it("trace_route에 첫·마지막 break와 중간 via를 보낸다", async () => {
     let body: Record<string, unknown> | undefined;
@@ -142,6 +182,73 @@ describe("mapMatchValhallaRoute", () => {
       { lat: 37.0001, lon: 127.0001, type: "via" },
       { lat: 37.001, lon: 127.0005, type: "break" },
     ]);
+  });
+
+  it("endpoint만 보정하고 중간 카카오 폴리라인은 그대로 보낸다", async () => {
+    let body: Record<string, unknown> | undefined;
+    const adjustedOrigin = wgs84(37.00001, 127.00001);
+    const adjustedDestination = wgs84(37.00099, 127.00049);
+    server.use(
+      http.post(`${VALHALLA_BASE_URL}/trace_route`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(valhallaFixture);
+      }),
+    );
+
+    await mapMatchValhallaRoute({
+      polyline: [ORIGIN, wgs84(37.0001, 127.0001), DESTINATION],
+      routingOrigin: adjustedOrigin,
+      routingDestination: adjustedDestination,
+      baseUrl: VALHALLA_BASE_URL,
+      timeoutMs: 1_000,
+    });
+
+    expect(body?.shape).toEqual([
+      { lat: adjustedOrigin.lat, lon: adjustedOrigin.lng, type: "break" },
+      { lat: 37.0001, lon: 127.0001, type: "via" },
+      { lat: adjustedDestination.lat, lon: adjustedDestination.lng, type: "break" },
+    ]);
+  });
+
+  it("200km 한도를 넘는 카카오 폴리라인은 짧은 trace 구간으로 나눠 연결한다", async () => {
+    const polyline = [wgs84(37, 127), wgs84(37.8, 127), wgs84(38.6, 127), wgs84(39, 127)];
+    const requests: Record<string, unknown>[] = [];
+    server.use(
+      http.post(`${VALHALLA_BASE_URL}/trace_route`, async ({ request }) => {
+        const body = await request.json() as Record<string, unknown>;
+        requests.push(body);
+        if (requests.length === 1) {
+          return HttpResponse.json({
+            error_code: 154,
+            error: "Path distance exceeds the max distance limit: 200000 meters",
+          }, { status: 400 });
+        }
+        const shape = body.shape as Array<{ lat: number; lon: number }>;
+        const points = shape.map((point) => ({ lat: point.lat, lng: point.lon }));
+        return HttpResponse.json({
+          trip: {
+            status: 0,
+            summary: { length: 100, time: 60 },
+            legs: [{ summary: { length: 100, time: 60 }, shape: encodePolyline6(points) }],
+          },
+        });
+      }),
+    );
+
+    const route = await mapMatchValhallaRoute({
+      polyline,
+      baseUrl: VALHALLA_BASE_URL,
+      timeoutMs: 1_000,
+    });
+
+    expect(requests).toHaveLength(3);
+    expect((requests[0].shape as unknown[]).length).toBe(4);
+    expect((requests[1].shape as unknown[]).length).toBe(3);
+    expect((requests[2].shape as unknown[]).length).toBe(2);
+    expect(route.distanceM).toBe(200_000);
+    expect(route.durationS).toBe(120);
+    expect(route.polyline.at(0)).toEqual(polyline[0]);
+    expect(route.polyline.at(-1)).toEqual(polyline.at(-1));
   });
 
   it("폴리라인이 1점이면 요청하지 않는다", async () => {

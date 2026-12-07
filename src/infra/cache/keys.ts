@@ -63,10 +63,17 @@ export function valhallaTraceRouteKey(
   prefix: string,
   polyline: ReadonlyArray<WGS84Point>,
   avoidHighway?: boolean,
+  routingOrigin?: WGS84Point,
+  routingDestination?: WGS84Point,
 ): string {
   const avoid = avoidHighway ? ":avoid" : "";
-  // 분리 trace를 직접 실패 처리하던 v2와 복구/fallback 결과를 섞지 않는다.
-  return `${prefix}:valhalla:trace:v3:${pointsHash(polyline)}${avoid}`;
+  const endpoints = [
+    routingOrigin ?? polyline[0],
+    routingDestination ?? polyline.at(-1),
+  ].filter((point): point is WGS84Point => point != null);
+  // 분리 trace 실패·복구 결과와 endpoint 보정 결과를 기존 캐시와 섞지 않는다.
+  // Kakao 형상은 같아도 내부 endpoint 보정 좌표가 다르면 결과가 달라진다.
+  return `${prefix}:valhalla:trace:v4:${pointsHash([...endpoints, ...polyline])}${avoid}`;
 }
 
 /** Valhalla 출발지·경유지·목적지 경로 캐시 키. */

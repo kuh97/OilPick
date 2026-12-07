@@ -10,6 +10,7 @@ vi.mock("@/infra/db/repositories", () => ({
 vi.mock("@/infra/valhalla/client", () => ({
   fetchValhallaRouteSummary: vi.fn(),
   mapMatchValhallaRoute: vi.fn(),
+  resolveValhallaEndpoints: vi.fn(),
 }));
 
 import { search, type ProgressEvent } from "../recommendation-service";
@@ -21,7 +22,9 @@ import { findNearestRoadLinkProbes } from "@/infra/db/repositories";
 import {
   fetchValhallaRouteSummary,
   mapMatchValhallaRoute,
+  resolveValhallaEndpoints,
 } from "@/infra/valhalla/client";
+import { KakaoDirectionsError } from "@/infra/kakao/mobility";
 import { ON_ROUTE_PREFILTER_MAX_M, T2_MAX, VALHALLA_MEASUREMENT_BATCH_SIZE } from "@/domain/params";
 import { wgs84 } from "@/domain/types";
 import type { BaseRoute, Fuel, RefuelPoint, SearchInput } from "@/domain/types";
@@ -35,6 +38,7 @@ const logSearchMock = vi.mocked(logSearch);
 const findNearestRoadLinkProbesMock = vi.mocked(findNearestRoadLinkProbes);
 const fetchValhallaRouteSummaryMock = vi.mocked(fetchValhallaRouteSummary);
 const mapMatchValhallaRouteMock = vi.mocked(mapMatchValhallaRoute);
+const resolveValhallaEndpointsMock = vi.mocked(resolveValhallaEndpoints);
 
 function fakeRedis(): RedisLike {
   const store = new Map<string, string>();
@@ -129,6 +133,99 @@ beforeEach(() => {
 });
 
 describe("search — Valhalla map-match와 후보 경로", () => {
+  it("카카오 endpoint 오류 시 Valhalla endpoint만 보정하고 카카오 경로를 재조회한다", async () => {
+    const adjustedOrigin = wgs84(37.00001, 127.00001);
+    const adjustedDestination = wgs84(37.30001, 127.30001);
+    collectStationsMock.mockResolvedValue({ stations: [] });
+    resolveValhallaEndpointsMock.mockResolvedValue({
+      origin: adjustedOrigin,
+      destination: adjustedDestination,
+    });
+    getRouteMock.mockImplementation(async ({ origin }) => {
+      if (origin.lat === baseInput().origin.lat && origin.lng === baseInput().origin.lng) {
+        throw new KakaoDirectionsError(102, "시작 지점 주변의 도로를 탐색할 수 없음");
+      }
+      return BASE_ROUTE;
+    });
+
+    await search(baseInput(), undefined, FAKE_DEPS);
+
+    expect(resolveValhallaEndpointsMock).toHaveBeenCalledTimes(1);
+    expect(getRouteMock).toHaveBeenCalledTimes(6);
+    expect(getRouteMock.mock.calls.slice(3).every(([options]) =>
+      options.origin.lat === adjustedOrigin.lat &&
+      options.origin.lng === adjustedOrigin.lng &&
+      options.destination.lat === baseInput().destination.lat &&
+      options.destination.lng === baseInput().destination.lng,
+    )).toBe(true);
+    expect(mapMatchValhallaRouteMock).toHaveBeenCalledWith(expect.objectContaining({
+      routingOrigin: adjustedOrigin,
+      routingDestination: baseInput().destination,
+      polyline: BASE_ROUTE.polyline,
+    }));
+    expect(fetchValhallaRouteSummaryMock).not.toHaveBeenCalled();
+  });
+
+  it("두 endpoint가 모두 도로 밖이면 Valhalla 1회 결과로 순차 오류까지 보정한다", async () => {
+    const adjustedOrigin = wgs84(37.00001, 127.00001);
+    const adjustedDestination = wgs84(37.30001, 127.30001);
+    const raw = baseInput();
+    collectStationsMock.mockResolvedValue({ stations: [] });
+    resolveValhallaEndpointsMock.mockResolvedValue({
+      origin: adjustedOrigin,
+      destination: adjustedDestination,
+    });
+    getRouteMock.mockImplementation(async ({ origin, destination }) => {
+      const originIsRaw = origin.lat === raw.origin.lat && origin.lng === raw.origin.lng;
+      const destinationIsRaw = destination.lat === raw.destination.lat && destination.lng === raw.destination.lng;
+      if (originIsRaw) throw new KakaoDirectionsError(102, "출발지 도로 없음");
+      if (destinationIsRaw) throw new KakaoDirectionsError(103, "도착지 도로 없음");
+      return BASE_ROUTE;
+    });
+
+    await search(raw, undefined, FAKE_DEPS);
+
+    expect(resolveValhallaEndpointsMock).toHaveBeenCalledTimes(1);
+    expect(getRouteMock).toHaveBeenCalledTimes(9);
+    expect(getRouteMock.mock.calls.slice(6).every(([options]) =>
+      options.origin.lat === adjustedOrigin.lat &&
+      options.origin.lng === adjustedOrigin.lng &&
+      options.destination.lat === adjustedDestination.lat &&
+      options.destination.lng === adjustedDestination.lng,
+    )).toBe(true);
+    expect(mapMatchValhallaRouteMock).toHaveBeenCalledWith(expect.objectContaining({
+      routingOrigin: adjustedOrigin,
+      routingDestination: adjustedDestination,
+    }));
+  });
+
+  it("재시도 결과가 비어도 초기 성공 경로에 양쪽 보정 endpoint를 유지한다", async () => {
+    const adjustedOrigin = wgs84(37.00001, 127.00001);
+    const adjustedDestination = wgs84(37.30001, 127.30001);
+    const raw = baseInput();
+    collectStationsMock.mockResolvedValue({ stations: [] });
+    resolveValhallaEndpointsMock.mockResolvedValue({
+      origin: adjustedOrigin,
+      destination: adjustedDestination,
+    });
+    getRouteMock.mockImplementation(async ({ priority, origin, destination }) => {
+      const originIsRaw = origin.lat === raw.origin.lat && origin.lng === raw.origin.lng;
+      const destinationIsRaw = destination.lat === raw.destination.lat && destination.lng === raw.destination.lng;
+      if (originIsRaw && priority === "RECOMMEND") return BASE_ROUTE;
+      if (originIsRaw) throw new KakaoDirectionsError(102, "출발지 도로 없음");
+      if (destinationIsRaw) throw new KakaoDirectionsError(103, "도착지 도로 없음");
+      throw new KakaoDirectionsError(103, "도착지 도로 없음");
+    });
+
+    await search(raw, undefined, FAKE_DEPS);
+
+    expect(resolveValhallaEndpointsMock).toHaveBeenCalledTimes(1);
+    expect(mapMatchValhallaRouteMock).toHaveBeenCalledWith(expect.objectContaining({
+      routingOrigin: adjustedOrigin,
+      routingDestination: adjustedDestination,
+    }));
+  });
+
   it("서로 다른 세 기본 경로에 겹친 주유소의 경유 경로는 한 번만 호출한다", async () => {
     getRouteMock.mockImplementation(async ({priority}) => ({
       ...BASE_ROUTE,

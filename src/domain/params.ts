@@ -74,5 +74,8 @@ export const VALHALLA_CACHE_TTL_S = 60 * 60;
 export const VALHALLA_REPAIR_WINDOW_POINTS = [1, 2, 4, 8, 16] as const;
 export const VALHALLA_TRACE_MAX_SEARCH_RADIUS_M = 100;
 export const VALHALLA_REPAIR_ANCHOR_TOLERANCE_M = 100;
+// Valhalla trace_route의 200km max distance 제한보다 여유를 둔 분할 크기.
+export const VALHALLA_TRACE_MAX_CHUNK_DISTANCE_M = 180_000;
+export const VALHALLA_CHUNK_JOIN_TOLERANCE_M = 1;
 // 완료한 측정치를 주기적으로 저장해 중단 후에도 재사용한다.
 export const VALHALLA_MEASUREMENT_BATCH_SIZE = 64;

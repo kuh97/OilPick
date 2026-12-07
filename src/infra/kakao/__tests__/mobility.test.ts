@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../tests/msw/server";
-import { fetchDirections } from "../mobility";
+import { fetchDirections, KakaoDirectionsError } from "../mobility";
 import { wgs84 } from "@/domain/types";
 import directionsFixture from "../../../../tests/fixtures/kakao-directions.json";
 import directionsWaypointFixture from "../../../../tests/fixtures/kakao-directions-waypoint.json";
@@ -102,6 +102,25 @@ describe("fetchDirections — 경유지 1개 (경유 경로)", () => {
 });
 
 describe("오류 처리", () => {
+  it("102 endpoint 오류 응답(summary 없음)을 구조화해 전달한다", async () => {
+    server.use(
+      http.get(KAKAO_MOBILITY_URL, () =>
+        HttpResponse.json({
+          trans_id: "t",
+          routes: [{ result_code: 102, result_msg: "시작 지점 주변의 도로를 탐색할 수 없음" }],
+        }),
+      ),
+    );
+
+    await expect(
+      fetchDirections({ origin: ORIGIN, destination: DESTINATION, retries: 0 }),
+    ).rejects.toMatchObject({
+      name: "KakaoDirectionsError",
+      resultCode: 102,
+      endpoint: "origin",
+    } satisfies Partial<KakaoDirectionsError>);
+  });
+
   it("호출 신호가 이미 중단되었으면 카카오 API를 호출하지 않는다", async () => {
     const controller = new AbortController();
     controller.abort();
