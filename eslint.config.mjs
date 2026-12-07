@@ -29,6 +29,42 @@ const eslintConfig = defineConfig([
   {
     files: ["src/domain/**/*.ts", "src/domain/**/*.tsx"],
     rules: {
+      // domain/은 순수 계산만 담당하므로 상위 레이어·외부 시스템 어댑터를 참조하지 않음
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/infra/**"],
+              message: "domain/에서 infra를 import하지 마십시오 (AGENTS.md §7.1).",
+            },
+            {
+              group: ["@/services/**"],
+              message: "domain/에서 services를 import하지 마십시오 (AGENTS.md §7.1).",
+            },
+            {
+              group: ["@/app/**"],
+              message: "domain/에서 app을 import하지 마십시오 (AGENTS.md §7.1).",
+            },
+            {
+              group: ["next/**"],
+              message: "domain/에서 next/*를 import하지 마십시오 (AGENTS.md §7.1).",
+            },
+            {
+              group: ["drizzle-orm/**", "drizzle-kit/**"],
+              message: "domain/에서 Drizzle을 import하지 마십시오 (AGENTS.md §7.1).",
+            },
+            {
+              group: ["@upstash/**"],
+              message: "domain/에서 Upstash를 import하지 마십시오 (AGENTS.md §7.1).",
+            },
+            {
+              group: ["zod"],
+              message: "domain/에서 zod를 import하지 마십시오. 스키마 검증은 경계에서 수행합니다.",
+            },
+          ],
+        },
+      ],
       // Date.now() / new Date() 직접 호출 금지
       "no-restricted-syntax": [
         "error",
@@ -47,6 +83,42 @@ const eslintConfig = defineConfig([
         {
           name: "fetch",
           message: "domain/ 에서 fetch를 쓰지 마십시오 (AGENTS.md §7.1).",
+        },
+      ],
+    },
+  },
+
+  // ── app/api/ — HTTP 경계는 services를 통해서만 infra에 접근 ───────────────
+  {
+    files: ["src/app/api/**/route.ts", "src/app/api/**/route.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/infra/**"],
+              message: "app/api에서 infra를 직접 import하지 마십시오. services를 경유하십시오 (AGENTS.md §17.1).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  // ── infra/ — 외부 시스템 어댑터는 상위 레이어를 참조하지 않음 ────────────
+  {
+    files: ["src/infra/**/*.ts", "src/infra/**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/services/**", "@/app/**"],
+              message: "infra/에서 services·app을 import하지 마십시오 (AGENTS.md §17.1).",
+            },
+          ],
         },
       ],
     },
