@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState } from "react";
-import type { WireBaseRoute, WirePoint } from "@/app/api/_lib/types";
+import type { WireBaseRoute, WirePoint } from "@/contracts/api-types";
 import type { ApiError } from "./useStationDetail";
 
 export function useStationRoute(stationId: string | null, origin: WirePoint | null) {

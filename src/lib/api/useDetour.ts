@@ -10,7 +10,7 @@ import type {
   RoutePriority,
   WirePoint,
   WireVehicle,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 import type { ApiError } from "./useStationDetail";
 
 export interface DetourResult {

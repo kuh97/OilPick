@@ -17,7 +17,7 @@ import type {
   WirePoint,
   WireRouteVariant,
   WireSearchResult,
-} from "./types";
+} from "@/contracts/api-types";
 
 export function serializePoint(p: WGS84Point): WirePoint {
   return { lat: p.lat, lng: p.lng };

@@ -2,7 +2,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { PlaceAutocompleteInput } from "../place-autocomplete";
-import type { WirePoint } from "@/app/api/_lib/types";
+import type { WirePoint } from "@/contracts/api-types";
 
 afterEach(() => {
   vi.unstubAllGlobals();

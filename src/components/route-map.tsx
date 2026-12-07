@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useKakaoLoader, Map, Polyline, MapMarker } from "react-kakao-maps-sdk";
 import { labelPinImage, PIN_COLOR } from "@/lib/map-pin";
 import { cn } from "@/lib/utils";
-import type { WirePoint } from "@/app/api/_lib/types";
+import type { WirePoint } from "@/contracts/api-types";
 
 export interface RouteMapProps {
   baseRoutePolyline: WirePoint[];

@@ -14,7 +14,7 @@
 import { NextResponse } from "next/server";
 import { StationDetailQuerySchema } from "@/app/api/_lib/schema";
 import { parseSearchParams } from "@/app/api/_lib/validate";
-import type { WireStationSummary } from "@/app/api/_lib/types";
+import type { WireStationSummary } from "@/contracts/api-types";
 import { getStationDetail } from "@/services/station-detail-service";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

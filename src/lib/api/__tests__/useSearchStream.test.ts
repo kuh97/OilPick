@@ -4,7 +4,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useSearchStream, type SearchStreamInput } from "../useSearchStream";
 import { useSearchStore } from "@/store/search-store";
 import { SEARCH_STEP_MIN_MS } from "@/lib/search-progress";
-import type { WireSearchResult } from "@/app/api/_lib/types";
+import type { WireSearchResult } from "@/contracts/api-types";
 
 const BODY: SearchStreamInput = {
   origin: { lat: 37.42, lng: 127.12 },

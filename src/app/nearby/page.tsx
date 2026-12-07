@@ -31,7 +31,7 @@ import {
 import { distanceMToKm } from "@/domain/pricing";
 import { brandName, wgs84 } from "@/domain/types";
 import { useSearchStore } from "@/store/search-store";
-import type { WireFilters, WireNearbyStation } from "@/app/api/_lib/types";
+import type { WireFilters, WireNearbyStation } from "@/contracts/api-types";
 
 function priceDate(iso: string | null): string {
   if (!iso) return "기준일자 정보 없음";

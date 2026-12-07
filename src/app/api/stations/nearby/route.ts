@@ -9,7 +9,7 @@ import { collectNearbyStations } from "@/services/station-service";
 import { wgs84 } from "@/domain/types";
 import { NearbyQuerySchema } from "@/app/api/_lib/schema";
 import { parseSearchParams } from "@/app/api/_lib/validate";
-import type { WireNearbyStation } from "@/app/api/_lib/types";
+import type { WireNearbyStation } from "@/contracts/api-types";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);

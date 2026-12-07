@@ -19,7 +19,7 @@ import type {
   WireFilters,
   WireVehicle,
   Mode,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 
 /**
  * 검색 결과를 다시 요청하지 않고 화면에 표시할 후보만 좁힌다.

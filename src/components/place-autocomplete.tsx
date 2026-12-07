@@ -9,7 +9,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { LoaderCircle, LocateFixed, X } from "lucide-react";
 import { usePlacesSearch } from "@/lib/api/usePlacesSearch";
 import { cn } from "@/lib/utils";
-import type { WirePoint } from "@/app/api/_lib/types";
+import type { WirePoint } from "@/contracts/api-types";
 
 export interface PlaceAutocompleteInputProps {
   label: string;

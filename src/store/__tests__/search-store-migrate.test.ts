@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { DEFAULT_EFFICIENCY, DEFAULT_REFUEL_AMOUNT, V_TIME } from "@/domain/params";
-import type { Fuel } from "@/app/api/_lib/types";
+import type { Fuel } from "@/contracts/api-types";
 
 const KEY = "oilpick-search-store";
 const store = new Map<string, string>();

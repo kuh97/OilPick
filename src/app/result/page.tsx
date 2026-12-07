@@ -42,7 +42,7 @@ import type {
   WirePoint,
   WireVehicle,
   WireWarning,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 
 const EMPTY_FILTERS: WireFilters = {
   facilities: [],

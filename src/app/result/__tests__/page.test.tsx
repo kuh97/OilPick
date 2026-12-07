@@ -27,7 +27,7 @@ vi.mock("@/components/result/mode-tabs", () => ({
 
 import ResultPage from "../page";
 import { useSearchStore } from "@/store/search-store";
-import type { WireSearchResult } from "@/app/api/_lib/types";
+import type { WireSearchResult } from "@/contracts/api-types";
 
 const ORIGIN = { lat: 37.42, lng: 127.12, name: "성남시청" };
 const DESTINATION = { lat: 37.88, lng: 127.73, name: "춘천역" };

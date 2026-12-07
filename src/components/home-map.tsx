@@ -23,7 +23,7 @@ import { LocateFixed } from "lucide-react";
 import { reverseGeocode } from "@/lib/api/reverseGeocode";
 import { labelPinImage, PIN_COLOR, PIN_SIZE } from "@/lib/map-pin";
 import { wgs84 } from "@/domain/types";
-import type { WirePoint } from "@/app/api/_lib/types";
+import type { WirePoint } from "@/contracts/api-types";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_CENTER = { lat: 37.5665, lng: 126.978 }; // 서울시청 — 아무 지점도 없을 때

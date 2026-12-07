@@ -29,7 +29,7 @@ import { useSearchStore } from "@/store/search-store";
 import { wgs84 } from "@/domain/types";
 import { wgs84ToProjected, distanceM } from "@/domain/geo";
 import { MIN_OD_GAP } from "@/domain/params";
-import type { WirePoint } from "@/app/api/_lib/types";
+import type { WirePoint } from "@/contracts/api-types";
 
 function gapMeters(a: WirePoint, b: WirePoint): number {
   return distanceM(

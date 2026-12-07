@@ -4,7 +4,7 @@ import {
   recomputeCandidate,
   recomputeAndSort,
 } from "../recompute-candidates";
-import type { WireCandidate } from "@/app/api/_lib/types";
+import type { WireCandidate } from "@/contracts/api-types";
 
 function candidate(overrides: Partial<WireCandidate> = {}): WireCandidate {
   return {

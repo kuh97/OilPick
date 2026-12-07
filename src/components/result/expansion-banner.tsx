@@ -8,7 +8,7 @@
  */
 import { Info } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { Fuel, WireExpansion } from "@/app/api/_lib/types";
+import type { Fuel, WireExpansion } from "@/contracts/api-types";
 
 export function ExpansionBanner({
   expansion,

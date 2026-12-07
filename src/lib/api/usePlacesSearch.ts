@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { PLACE_DEBOUNCE_MS, PLACE_QUERY_MIN_LEN } from "@/domain/params";
-import type { WirePlace } from "@/app/api/_lib/types";
+import type { WirePlace } from "@/contracts/api-types";
 
 export function usePlacesSearch(query: string) {
   const [places, setPlaces] = useState<WirePlace[]>([]);

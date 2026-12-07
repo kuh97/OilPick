@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ResultCard } from "../result-card";
-import type { WireCandidate } from "@/app/api/_lib/types";
+import type { WireCandidate } from "@/contracts/api-types";
 
 const NOW = new Date("2026-08-31T12:00:00.000Z");
 const VEHICLE = { efficiency: 8.5, refuelAmount: 45, timeValue: 200 };

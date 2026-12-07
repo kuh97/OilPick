@@ -4,7 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { StationDetailView } from "../station-detail-view";
 import { useSearchStore } from "@/store/search-store";
 import { wgs84 } from "@/domain/types";
-import type { WireCandidate, WireSearchResult } from "@/app/api/_lib/types";
+import type { WireCandidate, WireSearchResult } from "@/contracts/api-types";
 
 vi.mock("react-kakao-maps-sdk", () => ({
   useKakaoLoader: () => [false, undefined],

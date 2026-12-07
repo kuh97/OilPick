@@ -12,7 +12,7 @@ import {
   useKakaoLoader,
 } from "react-kakao-maps-sdk";
 import { LocateFixed } from "lucide-react";
-import type { WireNearbyStation } from "@/app/api/_lib/types";
+import type { WireNearbyStation } from "@/contracts/api-types";
 import type { NearbyPoint } from "@/lib/api/useNearbyStations";
 import { PIN_COLOR } from "@/lib/map-pin";
 import { cn } from "@/lib/utils";

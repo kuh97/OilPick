@@ -7,7 +7,7 @@ import { searchPlaces } from "@/services/place-service";
 import { PLACE_QUERY_MIN_LEN } from "@/domain/params";
 import { PlaceSearchQuerySchema } from "@/app/api/_lib/schema";
 import { parseSearchParams } from "@/app/api/_lib/validate";
-import type { WirePlace } from "@/app/api/_lib/types";
+import type { WirePlace } from "@/contracts/api-types";
 
 const MAX_RESULTS = 5;
 

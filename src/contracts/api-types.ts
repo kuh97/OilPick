@@ -1,7 +1,7 @@
 /**
- * API 계약 타입 — ARCHITECTURE.md §6.1.
- * domain/types.ts의 내부 표현과는 다른, 클라이언트가 보는 wire 타입입니다.
- * 변환은 lib/api/serialize.ts가 맡습니다.
+ * 클라이언트·서버가 함께 사용하는 API Wire 계약 타입 — ARCHITECTURE.md §6.1.
+ * domain/types.ts의 내부 표현과는 다른, HTTP 경계에서 주고받는 타입입니다.
+ * 서버 변환은 src/app/api/_lib/serialize.ts가 맡습니다.
  */
 
 import type {

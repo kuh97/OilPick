@@ -23,7 +23,7 @@ import type {
   Fuel as FuelType,
   RefPriceSource,
   WireVehicle,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 
 const SOURCE_LABEL: Record<RefPriceSource, string> = {
   MEDIAN_T1T2: "경로 주변 중앙값",

@@ -66,6 +66,8 @@ oilpick/
 ├── .env.example
 ├── docs/{PRODUCT,ARCHITECTURE,MIGRATION-DB,DESIGN}.md
 ├── src/
+│   ├── contracts/
+│   │   └── api-types.ts               # 클라이언트·서버 공용 API Wire 계약 타입
 │   ├── app/
 │   │   ├── page.tsx                    # 홈 (F1)
 │   │   ├── result/page.tsx             # 결과 목록 (F3·F4·F7)
@@ -154,6 +156,10 @@ oilpick/
 ### 2.1 import 방향
 
 **규칙의 정본은 [`../AGENTS.md`](../AGENTS.md) §7.1입니다.** 요약하면 `app → services → domain/infra`이고, **`domain/`은 아무것도 import 하지 않습니다** (fetch·db·redis·`next/*`·`Date.now()` 전부 금지).
+
+`contracts/api-types.ts`는 HTTP Wire 계약을 소유하는 공용 타입 경계입니다. `app/api`의 직렬화 코드와
+클라이언트(`app`·`components`·`lib/api`·`store`)가 함께 참조할 수 있으며, 런타임 로직이나 외부 시스템
+호출을 포함하지 않습니다.
 
 ---
 

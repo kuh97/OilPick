@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from "react";
-import type { WireStationSummary } from "@/app/api/_lib/types";
+import type { WireStationSummary } from "@/contracts/api-types";
 import type { Fuel } from "@/domain/types";
 
 export interface ApiError {

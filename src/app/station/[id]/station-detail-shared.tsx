@@ -17,7 +17,7 @@ import { TierBadge } from "@/components/result/tier-badge";
 import { HelpDrawer } from "@/components/help-drawer";
 import { brandName, type Tier } from "@/domain/types";
 import type { NaviApp } from "@/domain/deeplink";
-import type { Fuel, WireStationSummary } from "@/app/api/_lib/types";
+import type { Fuel, WireStationSummary } from "@/contracts/api-types";
 import type { FeedbackSource } from "@/lib/api/useFeedback";
 
 const FUEL_LABEL: Record<Fuel, string> = {

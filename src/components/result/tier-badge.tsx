@@ -1,7 +1,7 @@
 /** 배지 2종 — 경로상 / 우회 (§6.4). */
 import { Badge, type badgeVariants } from "@/components/ui/badge";
 import type { VariantProps } from "class-variance-authority";
-import type { Tier } from "@/app/api/_lib/types";
+import type { Tier } from "@/contracts/api-types";
 
 const TIER_META: Record<Tier, { variant: VariantProps<typeof badgeVariants>["variant"]; label: string }> = {
   ON_ROUTE: { variant: "success", label: "경로상" },

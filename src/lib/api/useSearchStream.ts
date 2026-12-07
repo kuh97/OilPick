@@ -30,7 +30,7 @@ import type {
   WireSearchResult,
   WirePartial,
   WireWarning,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 
 const SSE_FIRST_EVENT_TIMEOUT_MS = 3_000;
 /** JSON 폴백일 때 시간 기반으로 전환하는 문구 — EXPAND 제외 (§6.2.1) */

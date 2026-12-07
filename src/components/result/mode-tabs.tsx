@@ -5,7 +5,7 @@
  * 재정렬할 뿐 API를 다시 부르지 않는다(ARCHITECTURE.md §10 Phase 9 완료 기준).
  */
 import { cn } from "@/lib/utils";
-import type { Mode } from "@/app/api/_lib/types";
+import type { Mode } from "@/contracts/api-types";
 
 const MODE_LABEL: Record<Mode, string> = {
   balanced: "추천",

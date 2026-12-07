@@ -3,7 +3,7 @@
 /** 연료 3택 — PRODUCT.md §5.1 (필수, 기본값은 마지막 선택값) */
 
 import { cn } from "@/lib/utils";
-import type { Fuel } from "@/app/api/_lib/types";
+import type { Fuel } from "@/contracts/api-types";
 
 const FUEL_LABEL: Record<Fuel, string> = {
   GASOLINE: "휘발유",

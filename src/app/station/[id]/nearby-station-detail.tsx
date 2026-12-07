@@ -15,7 +15,7 @@ import type {
   WireBaseRoute,
   WirePoint,
   WireStationSummary,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 import {
   StationDetailHeader,
   StationDetailTitle,

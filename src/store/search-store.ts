@@ -24,7 +24,7 @@ import type {
   WirePartial,
   WireSearchResult,
   WireWarning,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 
 export type ProgressStep = "ROUTE" | "COLLECT" | "EXPAND" | "PRECISE";
 

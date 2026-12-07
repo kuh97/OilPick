@@ -25,7 +25,7 @@ import type {
   WirePoint,
   WireSearchResult,
   WireVehicle,
-} from "@/app/api/_lib/types";
+} from "@/contracts/api-types";
 import type { DetourResult } from "@/lib/api/useDetour";
 import {
   StationDetailHeader,

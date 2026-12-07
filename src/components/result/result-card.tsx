@@ -10,7 +10,7 @@ import Link from "next/link";
 import { ChevronRight, Droplets, PiggyBank, Store, Wrench } from "lucide-react";
 import { NetSavingDialog } from "./net-saving-dialog";
 import { TierBadge } from "./tier-badge";
-import type { WireCandidate, WireVehicle } from "@/app/api/_lib/types";
+import type { WireCandidate, WireVehicle } from "@/contracts/api-types";
 
 const FACILITY_ICON: { key: keyof WireCandidate["facilities"]; Icon: typeof Droplets; label: string }[] = [
   { key: "carWash", Icon: Droplets, label: "세차" },

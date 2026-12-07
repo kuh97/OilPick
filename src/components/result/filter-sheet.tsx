@@ -18,7 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import type { Facility, WireFilters } from "@/app/api/_lib/types";
+import type { Facility, WireFilters } from "@/contracts/api-types";
 
 const FACILITY_LABEL: Record<Facility, string> = {
   CAR_WASH: "세차장",

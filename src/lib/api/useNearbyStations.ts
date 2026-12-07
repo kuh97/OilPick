@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from "react";
-import type { Fuel, WireFilters, WireNearbyStation } from "@/app/api/_lib/types";
+import type { Fuel, WireFilters, WireNearbyStation } from "@/contracts/api-types";
 
 export interface NearbyPoint {
   lat: number;
