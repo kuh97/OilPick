@@ -65,7 +65,8 @@ export function valhallaTraceRouteKey(
   avoidHighway?: boolean,
 ): string {
   const avoid = avoidHighway ? ":avoid" : "";
-  return `${prefix}:valhalla:trace:v2:${pointsHash(polyline)}${avoid}`;
+  // 분리 trace를 직접 실패 처리하던 v2와 복구/fallback 결과를 섞지 않는다.
+  return `${prefix}:valhalla:trace:v3:${pointsHash(polyline)}${avoid}`;
 }
 
 /** Valhalla 출발지·경유지·목적지 경로 캐시 키. */

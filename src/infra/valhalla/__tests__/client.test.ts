@@ -64,6 +64,30 @@ describe("fetchValhallaRoute", () => {
       }),
     ).rejects.toThrow(/Valhalla 응답 파싱 실패/);
   });
+
+  it("복구 문맥점은 정차가 아닌 through로 route에 보낸다", async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.post(`${VALHALLA_BASE_URL}/route`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(valhallaFixture);
+      }),
+    );
+
+    await fetchValhallaRoute({
+      origin: ORIGIN,
+      throughPoints: [wgs84(37.0001, 127.0001)],
+      destination: DESTINATION,
+      baseUrl: VALHALLA_BASE_URL,
+      timeoutMs: 1_000,
+    });
+
+    expect(body?.locations).toEqual([
+      { lat: 37, lon: 127, type: "break" },
+      { lat: 37.0001, lon: 127.0001, type: "through" },
+      { lat: 37.001, lon: 127.0005, type: "break" },
+    ]);
+  });
 });
 
 describe("fetchValhallaRouteSummary", () => {
@@ -135,12 +159,17 @@ describe("mapMatchValhallaRoute", () => {
 
   it("분리된 경로를 받으면 같은 폴리라인을 넓은 매칭 반경으로 다시 보낸다", async () => {
     const requests: Record<string, unknown>[] = [];
+    const routeRequests: Record<string, unknown>[] = [];
     server.use(http.post(`${VALHALLA_BASE_URL}/trace_route`, async ({ request }) => {
       const body = await request.json() as Record<string, unknown>;
       requests.push(body);
       return HttpResponse.json(requests.length === 1
         ? { ...valhallaFixture, alternates: [valhallaFixture] }
         : valhallaFixture);
+    }));
+    server.use(http.post(`${VALHALLA_BASE_URL}/route`, async ({ request }) => {
+      routeRequests.push(await request.json() as Record<string, unknown>);
+      return HttpResponse.json(valhallaFixture);
     }));
 
     const route = await mapMatchValhallaRoute({
@@ -159,6 +188,9 @@ describe("mapMatchValhallaRoute", () => {
   it("재요청 후에도 목적지에 도달하지 않은 성공 응답은 거부한다", async () => {
     const respond = vi.fn(() => HttpResponse.json(valhallaFixture));
     server.use(http.post(`${VALHALLA_BASE_URL}/trace_route`, respond));
+    server.use(http.post(`${VALHALLA_BASE_URL}/route`, () =>
+      HttpResponse.json({ error: "route unavailable" }, { status: 503 }),
+    ));
 
     await expect(mapMatchValhallaRoute({
       polyline: [ORIGIN, wgs84(37.01, 127.01)],

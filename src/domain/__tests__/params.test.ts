@@ -11,6 +11,11 @@ describe("params — 상수 불변식", () => {
     expect(P.T2_MAX).toBeLessThan(P.T3_MAX);
   });
 
+  it("Valhalla 복구 문맥 창은 점진적으로 넓어지고 앵커 반경은 trace 재시도와 같다", () => {
+    expect(P.VALHALLA_REPAIR_WINDOW_POINTS).toEqual([1, 2, 4, 8, 16]);
+    expect(P.VALHALLA_REPAIR_ANCHOR_TOLERANCE_M).toBe(P.VALHALLA_TRACE_MAX_SEARCH_RADIUS_M);
+  });
+
   it("경로상 사전 범위는 300m이다", () => {
     expect(P.ON_ROUTE_PREFILTER_MAX_M).toBe(300);
   });

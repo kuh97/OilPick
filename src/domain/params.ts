@@ -68,5 +68,11 @@ export const V_TIME = 200; // 원/분 — 균형 모드 시간 가치 (시급 12
 export const VALHALLA_ROUTE_CONCURRENCY = 8;
 export const VALHALLA_TIMEOUT_MS = 5_000;
 export const VALHALLA_CACHE_TTL_S = 60 * 60;
+// trace_route가 분리된 경우, 끊긴 지점 앞·뒤의 카카오 점을 이 순서로 넓혀
+// Valhalla /route의 through 앵커로 재탐색한다. 마지막에는 출발지·목적지
+// 직접 route fallback과 비교한다.
+export const VALHALLA_REPAIR_WINDOW_POINTS = [1, 2, 4, 8, 16] as const;
+export const VALHALLA_TRACE_MAX_SEARCH_RADIUS_M = 100;
+export const VALHALLA_REPAIR_ANCHOR_TOLERANCE_M = 100;
 // 완료한 측정치를 주기적으로 저장해 중단 후에도 재사용한다.
 export const VALHALLA_MEASUREMENT_BATCH_SIZE = 64;
