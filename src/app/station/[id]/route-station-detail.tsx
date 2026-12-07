@@ -73,7 +73,7 @@ export function RouteStationDetail({
   const distanceM = detour?.distanceM ?? candidate.detour.distanceM;
   const durationS = detour?.durationS ?? candidate.detour.durationS;
   const tier =
-    result.stage === "DETOUR"
+    candidate.tier === "DETOUR"
       ? "DETOUR"
       : detour
         ? classifyByDetour(durationS, distanceM)

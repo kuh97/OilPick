@@ -235,6 +235,35 @@ describe("StationDetailView — 정상 흐름 (AGENTS.md §6 불변식)", () => 
     });
   });
 
+  it("우회 검색 결과에 포함된 기존 경로상 후보는 상세에서도 경로상으로 유지한다", async () => {
+    fetchDetourMock.mockResolvedValue({
+      distanceM: 800,
+      durationS: 120,
+      precise: true,
+      netSaving: 410,
+      tollWon: 0,
+      polyline: [{ lat: 37.42, lng: 127.12 }],
+    });
+    useSearchStore.setState({
+      result: result({
+        stage: "DETOUR",
+        candidates: [
+          candidate({
+            tier: "ON_ROUTE",
+            detour: { precise: false, distanceM: 100, durationS: 60 },
+          }),
+        ],
+      }),
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("경로상", { selector: '[data-slot="badge"]' })).toBeTruthy();
+    });
+    expect(screen.queryByText("우회", { selector: '[data-slot="badge"]' })).toBeNull();
+  });
+
   it("데스크톱(비모바일 UA)에서는 티맵 버튼과 보조 문구를 보여주지 않는다 — 티맵은 웹 길찾기가 없음", async () => {
     stubUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
     renderPage();
