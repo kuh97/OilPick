@@ -67,59 +67,96 @@ oilpick/
 ├── docs/{PRODUCT,ARCHITECTURE,MIGRATION-DB,DESIGN}.md
 ├── src/
 │   ├── contracts/
-│   │   └── api-types.ts               # 클라이언트·서버 공용 API Wire 계약 타입
+│   │   └── api-types.ts                   # 클라이언트·서버 공용 API Wire 계약 타입
 │   ├── app/
-│   │   ├── page.tsx                    # 홈 (F1)
-│   │   ├── result/page.tsx             # 결과 목록 (F3·F4·F7)
-│   │   ├── station/[id]/page.tsx       # 상세 (F8·F9)
-│   │   ├── nearby/page.tsx             # 내 주변 (F10)
+│   │   ├── layout.tsx, page.tsx             # 루트 레이아웃·진입점
+│   │   ├── globals.css, robots.ts, sitemap.ts
+│   │   ├── apple-icon.png, favicon.ico, icon.svg
+│   │   ├── home/{layout,page}.tsx          # 홈 (F1)
+│   │   ├── result/{layout,page}.tsx        # 결과 목록 (F3·F4·F7)
+│   │   ├── station/{layout,[id]/*}.tsx     # 상세 (F8·F9)
+│   │   ├── nearby/{layout,page}.tsx        # 내 주변 (F10)
+│   │   ├── admin/{page,login/page}.tsx     # 운영자 화면
 │   │   └── api/
-│   │       ├── _lib/                   # 서버 전용 — schema·validate·serialize·sse (Phase 8)
-│   │       ├── search/route.ts         # SSE
+│   │       ├── _lib/{schema,serialize,sse,validate}.ts # 서버 전용 HTTP 경계
+│   │       ├── search/route.ts                     # SSE + JSON 폴백
 │   │       ├── detour/route.ts
-│   │       ├── places/search/route.ts
-│   │       ├── stations/nearby/route.ts
-│   │       ├── stations/directions/route.ts
-│   │       ├── stations/[id]/route.ts
+│   │       ├── places/{search,reverse}/route.ts
+│   │       ├── stations/{nearby,directions,[id]}/route.ts
 │   │       ├── events/navi/route.ts
+│   │       ├── feedback/route.ts
+│   │       ├── admin/_lib/session.ts
+│   │       ├── admin/{login,logout,dashboard}/route.ts
+│   │       ├── admin/feedback/route.ts
+│   │       ├── admin/feedback/counts/route.ts
+│   │       ├── admin/feedback/[id]/route.ts
 │   │       └── cron/{import-prices,backfill-details}/route.ts
-│   ├── domain/                         # ★ 외부 의존 0
-│   │   ├── params.ts                   # 튜닝 파라미터 단일 출처
+│   ├── domain/                             # ★ 외부 의존 0
+│   │   ├── params.ts                       # 튜닝 파라미터 단일 출처
 │   │   ├── types.ts
 │   │   ├── geo.ts
 │   │   ├── tier.ts
 │   │   ├── road-direction.ts
 │   │   ├── pricing.ts
 │   │   ├── reason.ts
-│   │   └── deeplink.ts
+│   │   ├── deeplink.ts
+│   │   └── detour.ts
 │   ├── services/
 │   │   ├── route-service.ts
 │   │   ├── station-service.ts          # bbox(회랑) 후보 조회 + 필터
+│   │   ├── station-route-service.ts    # 주유소 경유 경로 오케스트레이션
+│   │   ├── station-detail-service.ts   # 주유소 상세·가격 조합
+│   │   ├── detour-service.ts           # 상세 우회 계산
+│   │   ├── place-service.ts            # 장소 검색·역지오코딩 오케스트레이션
 │   │   ├── price-service.ts
 │   │   ├── recommendation-service.ts   # 기본 경로·공간 후보·방향 필터
 │   │   ├── price-import-service.ts     # 일 1회 유가 CSV 임포트
+│   │   ├── price-import-trigger-result.ts
 │   │   ├── detail-backfill-service.ts  # 시설 정보 백필 크론
-│   │   └── event-service.ts
+│   │   ├── valhalla-measurement-service.ts # Valhalla 측정·캐시 조합
+│   │   ├── event-service.ts
+│   │   ├── feedback-service.ts
+│   │   ├── admin-auth-service.ts
+│   │   ├── admin-dashboard-service.ts
+│   │   ├── admin-feedback-service.ts
+│   │   └── cron-auth-service.ts
 │   ├── infra/
-│   │   ├── opinet/{client,mapper,download,sigun-map}.ts
-│   │   ├── csv/{parse,gates,types}.ts  # 유가 CSV 파싱·검증 게이트
-│   │   ├── geocode/geocode-station.ts  # 카카오 지오코딩 (좌표 조달)
-│   │   ├── blob/price-csv.ts           # Vercel Blob (CSV 보관)
+│   │   ├── env.ts                         # 환경변수 경계
+│   │   ├── opinet/{client,mapper,download,schema,sigun-map}.ts
+│   │   ├── csv/{parse,gates,types,validate-download}.ts # 유가 CSV 파싱·검증 게이트
+│   │   ├── geocode/geocode-station.ts     # 카카오 지오코딩 (좌표 조달)
+│   │   ├── blob/price-csv.ts              # Vercel Blob (CSV 보관)
+│   │   ├── email/resend.ts                # 운영자 메일 전송
 │   │   ├── kakao/{schema,mapper,http,mobility,local}.ts
-│   │   ├── valhalla/{schema,mapper,http,client}.ts  # 검색 단계 map-match·경유 경로
-│   │   ├── cache/{redis,keys}.ts       # Upstash REST 래퍼
-│   │   └── db/{schema,client,repositories}.ts   # Drizzle + PostGIS 도로 링크
+│   │   ├── valhalla/{schema,mapper,http,client}.ts # 검색 단계 map-match·경유 경로
+│   │   ├── cache/{redis,keys,valhalla-measurements}.ts # Upstash REST 래퍼
+│   │   └── db/{schema,client,repositories,metrics,admin-metrics}.ts # Drizzle + PostGIS 도로 링크
 │   ├── store/
-│   │   └── search-store.ts             # Zustand — 검색결과·vehicle·필터·최근검색
+│   │   └── search-store.ts                 # Zustand — 검색결과·vehicle·필터·최근검색
 │   ├── components/
+│   │   ├── admin/{admin-dashboard,admin-feedback-list,admin-login-form,
+│   │   │          admin-query-provider,admin-workspace}.tsx
+│   │   ├── result/{calc-assumptions,expansion-banner,filter-sheet,
+│   │   │           loading-progress,max-detour-bar,mode-tabs,net-saving-dialog,
+│   │   │           result-card,tier-badge}.tsx
+│   │   ├── ui/{alert,badge,button,dialog,drawer,sonner,switch,tabs}.tsx
+│   │   └── {feedback-dialog,fuel-select,help-drawer,home-map,nearby-map,
+│   │       place-autocomplete,route-map}.tsx
 │   └── lib/
-│       └── api/                        # ★ 서버 호출 훅. 컴포넌트는 fetch를 직접 쓰지 않음
-│           ├── useSearchStream.ts      #   SSE 소비 + JSON 폴백 (§6.2.1)
-│           ├── usePlacesSearch.ts
-│           ├── useNearbyStations.ts
-│           ├── useStationDetail.ts
-│           ├── useStationRoute.ts
-│           └── useDetour.ts
+│       ├── api/                            # ★ 서버 호출 훅. 컴포넌트는 fetch를 직접 쓰지 않음
+│       │   ├── useSearchStream.ts           # SSE 소비 + JSON 폴백 (§6.2.1)
+│       │   ├── usePlacesSearch.ts
+│       │   ├── useNearbyStations.ts
+│       │   ├── useStationDetail.ts
+│       │   ├── useStationRoute.ts
+│       │   ├── useDetour.ts
+│       │   ├── useAdmin*.ts                 # 관리자 TanStack Query 훅
+│       │   ├── useFeedback.ts
+│       │   ├── reportNaviEvent.ts
+│       │   ├── reverseGeocode.ts
+│       │   └── sse-client.ts
+│       └── {admin-session,map-pin,mobile-ua-pattern,recompute-candidates,search-progress,site,
+│           use-is-mobile,utils}.ts
 ├── drizzle/                            # 생성된 마이그레이션 SQL — 커밋 대상
 ├── scripts/
 │   ├── _shared.ts                      # 콘솔 출력 · requireEnv 등 공통 유틸
@@ -150,6 +187,8 @@ oilpick/
     ├── msw/                            # 핸들러 정의
     └── e2e/                            # Playwright 2개
 ```
+
+> 실제 코드에 함께 있는 `__tests__/` 디렉터리는 트리에서 반복을 줄이기 위해 생략했습니다. 테스트는 각 라우트·도메인·서비스 모듈 옆에 둡니다.
 
 > **`scripts/verify/`는 루트 프로젝트에서 `tsx`로 실행합니다** (`pnpm verify:*`). Phase 0 초기엔 `scripts/` 밑에 별도 `package.json`을 둔 독립 프로젝트였지만(Next.js가 아직 없어서), Phase 5부터 `@/domain`·`@/infra`를 그대로 재사용해야 해서 루트로 흡수했습니다. 진입 스크립트가 `.mts`인 이유는 최상위 `await`를 쓰기 때문 — 루트 `package.json`엔 `"type": "module"`이 없어서 확장자로 ESM임을 명시해야 합니다(루트의 `vitest.config.mts`와 같은 이유). `_`로 시작하는 파일은 진입점이 아니라 공용 유틸입니다.
 
@@ -184,11 +223,18 @@ oilpick/
 | ------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `route-service`           | 기본 경로·경유 경로 조회, 폴리라인 정규화, 경로 캐시. 카카오 응답을 도메인 타입으로 변환             |
 | `station-service`         | 경로 폴리라인 bbox(회랑) 계산 → `refuel_point` 후보 조회 → 필터 적용. 외부 호출 없음                 |
+| `station-route-service`   | 내 주변 화면에서 주유소까지 실제 도로 경로 오케스트레이션                                          |
+| `station-detail-service`  | 주유소 상세 조회와 가격·시설 데이터를 도메인 응답으로 조합                                          |
+| `detour-service`          | 상세 화면의 우회 경로·시간·거리·절감액 계산                                                          |
+| `place-service`           | 장소 키워드 검색·역지오코딩 호출을 서비스 경계로 제공                                                |
 | `price-service`           | 이상치 제거, **`P_ref` 산출** — `d_perp ≤ T2_MAX` 후보 중앙값, 부족하면 `refuel_point` 시군구→시도→전국 가중평균 |
 | `recommendation-service`  | 기본 경로 3종 조회 → Valhalla map-match → 단계별 DB 후보 수집 → 후보별 Valhalla 경유 경로 측정 → 실측 티어·거리·순절감액·정렬 |
+| `valhalla-measurement-service` | Valhalla 측정과 캐시 결과를 조합                                                     |
 | `price-import-service`    | 유가 CSV 임포트 오케스트레이션 (decode→parse→게이트→지오코딩→스테이징→원자 스왑). cron·스크립트 공유 |
 | `detail-backfill-service` | 시설 정보 백필 (큐 조회→상세 API 병렬 호출→시설 컬럼 UPDATE). cron·스크립트 공유                     |
 | `event-service`           | 익명 검색·딥링크 이벤트 기록 (Phase 11)                                                              |
+| `feedback-service`        | 사용자 피드백 저장·조회                                                                               |
+| `admin-*` / `cron-auth-service` | 관리자 인증·대시보드·피드백 운영과 Cron 인증 경계                                         |
 
 ### 3.3 infra — 외부 시스템
 
