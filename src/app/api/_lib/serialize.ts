@@ -76,6 +76,8 @@ export function serializeSearchResult(result: SearchResult): WireSearchResult {
     baseRoutes: serializeRouteVariants(
       result.baseRoutes ?? [{ priority: "RECOMMEND", route: result.baseRoute }],
     ),
+    routingOrigin: result.routingOrigin ? serializePoint(result.routingOrigin) : undefined,
+    routingDestination: result.routingDestination ? serializePoint(result.routingDestination) : undefined,
     expansion: result.expansion,
     referencePrice: result.referencePrice,
     refPriceSource: result.refPriceSource,

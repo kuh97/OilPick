@@ -103,6 +103,9 @@ export interface WireSearchResult {
   searchId: string;
   baseRoute: WireBaseRoute;
   baseRoutes?: WireRouteVariant[];
+  /** 사용자 표시 좌표와 분리된 내부 Kakao/Valhalla 경로 계산용 endpoint. */
+  routingOrigin?: WirePoint;
+  routingDestination?: WirePoint;
   expansion: WireExpansion;
   referencePrice: number | null;
   refPriceSource: RefPriceSource | null;
@@ -119,6 +122,8 @@ export interface WirePartial {
   referencePrice: number | null;
   refPriceSource: RefPriceSource | null;
   expansion: WireExpansion;
+  routingOrigin?: WirePoint;
+  routingDestination?: WirePoint;
   /** 이전 서버에서 온 partial도 처리할 수 있도록 optional로 둔다. */
   baseRoutes?: WireRouteVariant[];
 }

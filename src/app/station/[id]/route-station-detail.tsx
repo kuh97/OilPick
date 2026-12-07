@@ -142,10 +142,14 @@ export function RouteStationDetail({
     : candidate.reason;
 
   function handleNaviClick(app: NaviApp, appName?: string) {
+    const routingOrigin = result.routingOrigin ?? origin;
+    const routingDestination = result.routingDestination ?? destination;
     const deeplinkInput = {
       app,
-      origin: wgs84(origin.lat, origin.lng),
-      destination: wgs84(destination.lat, destination.lng),
+      // 화면의 출발·도착 이름/핀은 사용자가 입력한 값을 유지하고,
+      // 내비 앱에 전달하는 좌표만 도로에 붙은 내부 endpoint를 사용한다.
+      origin: wgs84(routingOrigin.lat, routingOrigin.lng),
+      destination: wgs84(routingDestination.lat, routingDestination.lng),
       waypoint: wgs84(candidate.lat, candidate.lng),
       originName: origin.name,
       destinationName: destination.name,

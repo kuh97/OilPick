@@ -117,6 +117,8 @@ describe("serializeSearchResult", () => {
     const result: SearchResult = {
       searchId: "s-1",
       baseRoute: { distanceM: 1000, durationS: 60, polyline: [wgs84(37.1, 127.1)] },
+      routingOrigin: wgs84(37.1001, 127.1001),
+      routingDestination: wgs84(37.2001, 127.2001),
       candidates: [candidate()],
       referencePrice: 1800,
       refPriceSource: "MEDIAN_T1T2",
@@ -128,6 +130,8 @@ describe("serializeSearchResult", () => {
 
     const wire = serializeSearchResult(result);
     expect(wire.searchId).toBe("s-1");
+    expect(wire.routingOrigin).toEqual({ lat: 37.1001, lng: 127.1001 });
+    expect(wire.routingDestination).toEqual({ lat: 37.2001, lng: 127.2001 });
     expect(wire.referencePrice).toBe(1800);
     expect(wire.refPriceSource).toBe("MEDIAN_T1T2");
     expect(wire.expansion).toEqual({ triggered: false, finalRadiusM: 3000 });

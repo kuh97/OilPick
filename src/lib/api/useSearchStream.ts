@@ -308,6 +308,8 @@ export function useSearchStream() {
               baseRoutes: lastPartial.baseRoutes ?? [
                 { priority: "RECOMMEND", route: lastBaseRoute },
               ],
+              routingOrigin: lastPartial.routingOrigin,
+              routingDestination: lastPartial.routingDestination,
               referencePrice: lastPartial.referencePrice,
               refPriceSource: lastPartial.refPriceSource,
               expansion: lastPartial.expansion,

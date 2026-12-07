@@ -13,6 +13,7 @@ import { parseJsonBody } from "@/app/api/_lib/validate";
 import {
   serializeBaseRoute,
   serializeCandidates,
+  serializePoint,
   serializeRouteVariants,
   serializeSearchResult,
 } from "@/app/api/_lib/serialize";
@@ -53,6 +54,12 @@ function progressFrame(event: ProgressEvent): string {
         refPriceSource: event.data.refPriceSource,
         expansion: event.data.expansion,
         baseRoutes: serializeRouteVariants(event.data.baseRoutes),
+        routingOrigin: event.data.routingOrigin
+          ? serializePoint(event.data.routingOrigin)
+          : undefined,
+        routingDestination: event.data.routingDestination
+          ? serializePoint(event.data.routingDestination)
+          : undefined,
       });
     case "warning":
       return sseEvent("warning", event.data);

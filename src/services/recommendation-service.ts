@@ -81,6 +81,8 @@ export type ProgressEvent =
         refPriceSource: RefPriceSource | null;
         expansion: SearchResult["expansion"];
         baseRoutes: RouteVariant[];
+        routingOrigin?: WGS84Point;
+        routingDestination?: WGS84Point;
       };
     }
   | { type: "warning"; data: Warning };
@@ -1039,6 +1041,8 @@ export async function search(
     searchId: crypto.randomUUID(),
     baseRoute,
     baseRoutes,
+    routingOrigin: baseRouteFetch.routingOrigin,
+    routingDestination: baseRouteFetch.routingDestination,
     candidates: finalizeCandidates(
       dedupeByStation(items),
       referencePrice,
@@ -1192,6 +1196,8 @@ export async function search(
         triggered: hasPartialDetourCandidates,
         finalRadiusM: partialRadiusM,
       },
+      routingOrigin: baseRouteFetch.routingOrigin,
+      routingDestination: baseRouteFetch.routingDestination,
       baseRoutes,
     },
   });
@@ -1204,6 +1210,8 @@ export async function search(
     searchId: crypto.randomUUID(),
     baseRoute,
     baseRoutes,
+    routingOrigin: baseRouteFetch.routingOrigin,
+    routingDestination: baseRouteFetch.routingDestination,
     candidates,
     referencePrice,
     refPriceSource,

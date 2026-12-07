@@ -310,6 +310,19 @@ describe("StationDetailView — 정상 흐름 (AGENTS.md §6 불변식)", () => 
     expect(fetchDetourMock).toHaveBeenCalledTimes(1);
     expect(fetchDetourMock.mock.calls[0][0]).toMatchObject({ stationId: "A1", priceStation: 1102 });
   });
+
+  it("검색에서 보정한 endpoint를 상세 정밀 계산에도 전달한다", () => {
+    const routingOrigin = wgs84AsPoint(37.458224, 126.760261);
+    const routingDestination = wgs84AsPoint(37.460996, 127.165136);
+    useSearchStore.setState({ result: result({ routingOrigin, routingDestination }) });
+
+    renderPage();
+
+    expect(fetchDetourMock.mock.calls[0][0]).toMatchObject({
+      origin: routingOrigin,
+      destination: routingDestination,
+    });
+  });
 });
 
 describe("StationDetailView — 내 주변 목적지 안내", () => {

@@ -50,12 +50,14 @@ export function StationDetailView({ id }: { id: string }) {
   useEffect(() => {
     if (!candidate || !origin || !destination) return;
     let cancelled = false;
+    const routingOrigin = result?.routingOrigin ?? origin;
+    const routingDestination = result?.routingDestination ?? destination;
 
     async function run() {
       setDetour(null);
       const res = await fetchDetour({
-        origin: origin!,
-        destination: destination!,
+        origin: routingOrigin,
+        destination: routingDestination,
         stationId: candidate!.id,
         vehicle,
         priceStation: candidate!.price,
@@ -72,7 +74,7 @@ export function StationDetailView({ id }: { id: string }) {
     };
     // candidate.id가 바뀔 때만 재요청 — vehicle 변경은 화면에서 이미 recompute로 반영됨
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidate?.id, origin, destination]);
+  }, [candidate?.id, origin, destination, result?.routingOrigin, result?.routingDestination]);
 
   if (!origin || !destination || !result || !candidate) {
     if (standaloneDetail.isLoading) {

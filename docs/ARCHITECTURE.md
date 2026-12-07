@@ -564,6 +564,10 @@ interface SearchResult {
     priority: "RECOMMEND" | "TIME" | "DISTANCE";
     route: { distanceM: number; durationS: number; tollWon?: number; polyline: Point[] };
   }>;
+  // Kakao endpoint 오류 시에만 채워지는 내부 경로·내비 전달용 좌표.
+  // 화면의 origin/destination 이름·표시는 사용자 입력을 그대로 유지한다.
+  routingOrigin?: Point;
+  routingDestination?: Point;
   expansion: {
     triggered: boolean; // STAGE 2 최종 목록에 우회 후보가 남았는가
     finalRadiusM: number; // 최종 목록에 남은 우회 후보의 최대 d_perp (없으면 0)
@@ -628,7 +632,7 @@ STAGE 2를 자동 실행한다. 3·5·10·15km를 선택하면 `includeDetour=tr
 | ------------ | ------------- | ------------------------------------------------------------------------- |
 | `progress`   | 단계 전환마다 | `{ step, radiusM? }` — `step`: `ROUTE`\|`COLLECT`\|`EXPAND`\|`PRECISE`    |
 | `base_route` | STEP 1 직후   | `{ distanceM, durationS, polyline }` — 지도·헤더를 먼저 그림              |
-| `partial`    | STEP 9 직후   | `{ candidates, baseRoutes, referencePrice, refPriceSource, expansion }` — Top-K로 선정한 Valhalla 측정값 기반 중간 결과. Kakao 최종 확인 전이라 `precise:false` |
+| `partial`    | STEP 9 직후   | `{ candidates, baseRoutes, routingOrigin?, routingDestination?, referencePrice, refPriceSource, expansion }` — Top-K로 선정한 Valhalla 측정값 기반 중간 결과. Kakao 최종 확인 전이라 `precise:false` |
 | `result`     | STEP 10 완료  | `SearchResult` 전체                                                       |
 | `warning`    | 발생 시       | `Warning`                                                                 |
 | `error`      | 치명적 실패   | `{ code, message }`                                                       |

@@ -168,6 +168,9 @@ export interface SearchResult {
   baseRoute: BaseRoute;
   /** `baseRoute`는 기존 클라이언트 호환용 대표 경로이며, 이 배열이 실제 탐색 경로 전체다. */
   baseRoutes?: RouteVariant[];
+  /** Kakao endpoint 오류를 보정한 내부 경로 계산용 좌표. 사용자 표시 좌표와 분리한다. */
+  routingOrigin?: WGS84Point;
+  routingDestination?: WGS84Point;
   candidates: Candidate[];
   referencePrice: number | null; // P_ref. A14면 null
   refPriceSource: RefPriceSource | null;
