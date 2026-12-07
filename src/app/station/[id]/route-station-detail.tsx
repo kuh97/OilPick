@@ -17,7 +17,7 @@ import {
 } from "@/domain/deeplink";
 import { wgs84 } from "@/domain/types";
 import { recomputeAndSort } from "@/lib/recompute-candidates";
-import type { NaviEvent } from "@/app/api/_lib/schema";
+import { reportNaviEvent } from "@/lib/api/reportNaviEvent";
 import type {
   Fuel,
   Mode,
@@ -34,20 +34,6 @@ import {
   StationNaviButtons,
   StationPriceCard,
 } from "./station-detail-shared";
-
-function reportNaviClick(event: NaviEvent) {
-  // 직후에 window.location.assign으로 이동하므로 fetch는 종종 중단된다 —
-  // sendBeacon은 페이지 이동 중에도 전송을 보장한다.
-  const body = new Blob([JSON.stringify(event)], { type: "application/json" });
-  if (!navigator.sendBeacon?.("/api/events/navi", body)) {
-    void fetch("/api/events/navi", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(event),
-      keepalive: true,
-    }).catch(() => {});
-  }
-}
 
 function RouteLegend() {
   return (
@@ -156,7 +142,7 @@ export function RouteStationDetail({
       waypointName: candidate.name,
       appName,
     };
-    reportNaviClick({
+    reportNaviEvent({
       searchId: result.searchId,
       app,
       rank,
