@@ -145,6 +145,11 @@ function naverStopSegment(point: WGS84Point, name: string): string {
   return `${encodeNaverCoord(point.lng)},${encodeNaverCoord(point.lat)},${encodeURIComponent(name)},,`;
 }
 
+/** Kakao PC 웹 링크에서 `%2F`를 경로 구분자로 재해석하지 않게 한다. */
+function kakaoWebName(name: string): string {
+  return name.replaceAll("/", "／");
+}
+
 /**
  * PC 웹 폴백 URL 생성 — 앱 스킴을 처리할 수 없는 데스크톱 브라우저용.
  * 티맵은 웹 길찾기를 제공하지 않아 null.
@@ -169,7 +174,10 @@ export function buildWebFallbackUrl(input: DeeplinkInput): string | null {
 
   switch (app) {
     case "KAKAO":
-      return `https://map.kakao.com/link/by/car/${encodeURIComponent(from)},${origin.lat},${origin.lng}/${encodeURIComponent(via)},${waypoint.lat},${waypoint.lng}/${encodeURIComponent(to)},${destination.lat},${destination.lng}`;
+      // Kakao PC 웹 링크는 이름의 `%2F`를 다시 경로 구분자로 해석해
+      // `.../주유소/충전소,...`를 잘못된 URL로 처리한다. 화면의 원래 이름은
+      // 유지하고, 외부 URL 경로에서만 전각 슬래시로 치환한다.
+      return `https://map.kakao.com/link/by/car/${encodeURIComponent(kakaoWebName(from))},${origin.lat},${origin.lng}/${encodeURIComponent(kakaoWebName(via))},${waypoint.lat},${waypoint.lng}/${encodeURIComponent(kakaoWebName(to))},${destination.lat},${destination.lng}`;
     case "NAVER":
       return `https://map.naver.com/p/directions/${naverStopSegment(origin, from)}/${naverStopSegment(destination, to)}/${naverStopSegment(waypoint, via)}/car`;
     case "TMAP":

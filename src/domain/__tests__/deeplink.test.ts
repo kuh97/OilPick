@@ -130,6 +130,16 @@ describe("buildWebFallbackUrl — 카카오", () => {
       `"https://map.kakao.com/link/by/car/%EC%B6%9C%EB%B0%9C%EC%A7%80,37.5,127/%EA%B2%BD%EC%9C%A0%EC%A3%BC%EC%9C%A0%EC%86%8C,36.3,128/%EB%AA%A9%EC%A0%81%EC%A7%80,35.1,129"`,
     );
   });
+
+  it("이름의 슬래시를 URL 경로 구분자로 해석하지 않게 치환한다", () => {
+    const url = buildWebFallbackUrl({
+      ...BASE,
+      app: "KAKAO",
+      waypointName: "키다리식품(주) 홍천양양주유소/충전소",
+    })!;
+    expect(url).not.toContain("%2F");
+    expect(url).toContain(encodeURIComponent("키다리식품(주) 홍천양양주유소／충전소"));
+  });
 });
 
 describe("buildWebFallbackUrl — 네이버", () => {
