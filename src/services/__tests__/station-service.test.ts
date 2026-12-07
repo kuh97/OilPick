@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectStations } from "../station-service";
+import { collectNearbyStations, collectStations } from "../station-service";
+import { SEARCH_RADIUS } from "@/domain/params";
 import { wgs84ToProjected } from "@/domain/geo";
 import { wgs84 } from "@/domain/types";
 import type { RefuelPoint } from "@/domain/types";
@@ -201,5 +202,61 @@ describe("collectStations — 필터 적용", () => {
     });
 
     expect(result.stations).toHaveLength(1);
+  });
+});
+
+describe("collectNearbyStations — 원형 반경·정렬", () => {
+  function nearbyRows() {
+    return [
+      bboxRow({
+        station: refuelPoint({
+          id: "cheap-far",
+          location: wgs84(37.515, 127.015),
+        }),
+        price: 1500,
+      }),
+      bboxRow({
+        station: refuelPoint({
+          id: "outside-radius",
+          location: wgs84(37.53, 127.02),
+        }),
+        price: 1400,
+      }),
+      bboxRow({
+        station: refuelPoint({ id: "expensive-near", location: wgs84(37.5, 127.0) }),
+        price: 1900,
+      }),
+    ];
+  }
+
+  it("bbox 모서리의 반경 밖 후보를 제거하고 가격순으로 정렬한다", async () => {
+    const findInBbox = vi.fn().mockResolvedValue(nearbyRows());
+    const result = await collectNearbyStations({
+      origin: wgs84(37.5, 127.0),
+      fuel: "GASOLINE",
+      sort: "price",
+      filters: noFilters,
+      radiusM: SEARCH_RADIUS,
+      now: NOW,
+      findRefuelPointsInBbox: findInBbox,
+    });
+
+    expect(result.stations.map((s) => s.station.id)).toEqual(["cheap-far", "expensive-near"]);
+    expect(result.stations.every((s) => s.distanceM <= SEARCH_RADIUS)).toBe(true);
+  });
+
+  it("distance 정렬은 투영좌표 실측 거리순으로 반환한다", async () => {
+    const findInBbox = vi.fn().mockResolvedValue(nearbyRows());
+    const result = await collectNearbyStations({
+      origin: wgs84(37.5, 127.0),
+      fuel: "GASOLINE",
+      sort: "distance",
+      filters: noFilters,
+      radiusM: SEARCH_RADIUS,
+      now: NOW,
+      findRefuelPointsInBbox: findInBbox,
+    });
+
+    expect(result.stations.map((s) => s.station.id)).toEqual(["expensive-near", "cheap-far"]);
   });
 });

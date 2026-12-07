@@ -6,9 +6,10 @@
  */
 
 import { findRefuelPointsByIds, findRefuelPointsInBbox } from "@/infra/db/repositories";
-import { projectedToWgs84 } from "@/domain/geo";
+import { distanceM, projectedToWgs84, wgs84ToProjected } from "@/domain/geo";
 import { projected } from "@/domain/types";
-import type { RefuelPoint, Fuel, Facility, BrandCode, ProjectedPoint } from "@/domain/types";
+import type { RefuelPoint, Fuel, Facility, BrandCode, ProjectedPoint, WGS84Point } from "@/domain/types";
+import { SEARCH_RADIUS } from "@/domain/params";
 import type { Db } from "@/infra/db/client";
 
 export interface CollectStationsFilters {
@@ -27,6 +28,27 @@ export interface CollectedStation {
 
 export interface CollectStationsResult {
   stations: CollectedStation[];
+}
+
+export type NearbySort = "price" | "distance";
+
+export interface NearbyStation extends CollectedStation {
+  distanceM: number;
+}
+
+export interface CollectNearbyStationsOptions {
+  origin: WGS84Point;
+  fuel: Fuel;
+  sort: NearbySort;
+  filters: CollectStationsFilters;
+  radiusM?: number;
+  now?: Date;
+  db?: Db;
+  findRefuelPointsInBbox?: typeof findRefuelPointsInBbox;
+}
+
+export interface CollectNearbyStationsResult {
+  stations: NearbyStation[];
 }
 
 export interface CollectStationsOptions {
@@ -117,4 +139,37 @@ export async function collectStations(opts: CollectStationsOptions): Promise<Col
   }
 
   return { stations };
+}
+
+/**
+ * 내 주변 검색의 원형 반경 보정·거리 계산·정렬을 담당합니다.
+ * DB 조회는 bbox로 넓게 하되, API에 노출할 결과는 실제 투영좌표 거리로 다시 자릅니다.
+ */
+export async function collectNearbyStations(
+  opts: CollectNearbyStationsOptions,
+): Promise<CollectNearbyStationsResult> {
+  const radiusM = opts.radiusM ?? SEARCH_RADIUS;
+  const originProjected = wgs84ToProjected(opts.origin);
+  const { stations } = await collectStations({
+    referencePoints: [originProjected],
+    marginM: radiusM,
+    fuel: opts.fuel,
+    filters: opts.filters,
+    now: opts.now,
+    db: opts.db,
+    findRefuelPointsInBbox: opts.findRefuelPointsInBbox,
+  });
+
+  const nearby = stations
+    .map((item) => ({
+      ...item,
+      distanceM: Math.round(distanceM(originProjected, wgs84ToProjected(item.station.location))),
+    }))
+    .filter((item) => item.distanceM <= radiusM);
+
+  nearby.sort((a, b) =>
+    opts.sort === "distance" ? a.distanceM - b.distanceM : a.price - b.price,
+  );
+
+  return { stations: nearby };
 }
