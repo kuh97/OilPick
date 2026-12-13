@@ -11,7 +11,7 @@ export const SITE_URL = new URL(process.env.APP_BASE_URL ?? DEFAULT_SITE_URL);
 export const SITE_NAME = "오일픽";
 export const SITE_TITLE = "오일픽 | 가는 길 주유소·우회 경로 찾기";
 export const SITE_DESCRIPTION =
-  "출발지와 목적지를 입력하면 경로상의 주유소를 찾고, 필요하면 우회 거리·시간과 예상 절감액을 비교해 경유 경로까지 안내합니다.";
+  "출발지와 목적지를 입력하면 가는 길에 들를 주유소를 찾아드려요. 필요하다면 우회해서 갈 수 있는 주유소와 경유 경로도 추천해요.";
 
 type SocialMetadataInput = {
   title: string;
