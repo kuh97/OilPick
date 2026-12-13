@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Navigation, PiggyBank, SlidersHorizontal } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { createSocialMetadata, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
+import {
+  createSocialMetadata,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+} from "@/lib/site";
 
 export const metadata: Metadata = {
   title: SITE_TITLE,
@@ -28,8 +34,21 @@ const VALUE_PROPS = [
 ];
 
 export default function LandingPage() {
+  const website = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    url: new URL("/", SITE_URL).href,
+  };
+
   return (
     <main className="relative isolate flex min-h-[100svh] w-full overflow-hidden bg-black">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(website).replace(/</g, "\\u003c"),
+        }}
+      />
       <video
         aria-hidden
         autoPlay
